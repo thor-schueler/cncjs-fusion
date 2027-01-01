@@ -26,11 +26,15 @@ The number is the position of the operation in its setup, so the files are liste
 
    To install it by hand instead, copy the folder `addin/PostToCNCjs` to `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns`, on macOS to `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns`.
 
-2. In Fusion, press **Shift+S** to open **Scripts and Add-Ins**, select **PostToCNCjs** and run it. It starts by itself the next time.
+2. In Fusion, press **Shift+S** to open **Scripts and Add-Ins**. Switch on **Run** for **PostToCNCjs**. With **Run on Startup**, it starts together with Fusion.
+
+   ![PostToCNCjs in Scripts and Add-Ins](../docs/addin-activate-dialog.png)
 
 3. In the **Manufacture** workspace, click **Actions > Post to CNCjs**. The first time, the **Settings** at the bottom of the dialog are open: enter the server address and click **Connect**.
 
-To update the add-in, run `./make.sh deploy` again. Then stop and run it in **Scripts and Add-Ins**, because Fusion uses the old version until then. The settings are kept.
+   ![The button in the Actions panel](../docs/addin-icon.png)
+
+To update the add-in, run `./make.sh deploy` again. Then switch **Run** off and on again in **Scripts and Add-Ins**, because Fusion uses the old version until then. The settings are kept.
 
 ## Posting
 
@@ -42,7 +46,9 @@ Click **Actions > Post to CNCjs**. What you have selected in the browser decides
 | A setup, folder or pattern | everything in it |
 | Nothing | everything |
 
-**Status** shows what happens with each operation:
+![The dialog with the operations of a setup](../docs/addin-post.png)
+
+The last column shows what happens with each operation:
 
 | Status | Meaning |
 | --- | --- |
@@ -52,7 +58,13 @@ Click **Actions > Post to CNCjs**. What you have selected in the browser decides
 
 **Without operation** lists files in cncjs that do not match an operation, e.g. after it was renamed, moved or deleted, or files from the [post](../post/README.md), which have no number. They are not changed.
 
-If an operation fails, the others are still posted. A message at the end shows what was uploaded.
+If an operation fails, the others are still posted. A message at the end shows what was uploaded:
+
+![The message after posting](../docs/addin-post-confirm.png)
+
+In cncjs, the programs are then in the watch directory, in the folder of the setup:
+
+![The programs in the watch directory of cncjs](../docs/addin-cncjs-watch.png)
 
 ## Settings
 
