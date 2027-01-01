@@ -1,0 +1,284 @@
+
+// >>>>> CNCJS UPLOAD
+// Uploads the posted program to the watch directory of cncjs as
+// <document>/<setup>/<operation>.<extension>.
+//
+// Append this file to the end of a copy of a Fusion milling post, e.g. Autodesk's Grbl post.
+// It does not change the G-code. It needs a cncjs server that can manage folders in the watch
+// directory (GET /api/watch/status answers with supportsFolders: true).
+
+description = description + " (CNCjs upload)";
+
+// A post with this capability can also be run for a machine simulation, which must not upload.
+if (typeof CAPABILITY_MACHINE_SIMULATION !== "undefined") {
+  capabilities = capabilities & ~CAPABILITY_MACHINE_SIMULATION;
+}
+
+if (typeof groupDefinitions === "undefined") {
+  groupDefinitions = {};
+}
+groupDefinitions.cncjs = {
+  title      : "CNCjs",
+  description: "Upload to the watch directory of cncjs",
+  collapsed  : false,
+  order      : 0
+};
+
+properties.cncjsUpload = {
+  title      : "Upload to CNCjs",
+  description: "Uploads the program as <document>/<setup>/<operation> after posting.",
+  group      : "cncjs",
+  type       : "boolean",
+  value      : true,
+  scope      : "post",
+  order      : 1
+};
+properties.cncjsServer = {
+  title      : "Server address",
+  description: "Address of cncjs, e.g. https://cnc-pi.local or http://cnc-pi.local:8000",
+  group      : "cncjs",
+  type       : "string",
+  value      : "",
+  scope      : "post",
+  order      : 2
+};
+properties.cncjsReplaceFile = {
+  title      : "Replace existing file",
+  description: "If disabled, posting fails when the file already exists in the watch directory.",
+  group      : "cncjs",
+  type       : "boolean",
+  value      : true,
+  scope      : "post",
+  order      : 3
+};
+properties.cncjsUserName = {
+  title      : "User name",
+  description: "Leave empty if cncjs has no user accounts.",
+  group      : "cncjs",
+  type       : "string",
+  value      : "",
+  scope      : "post",
+  order      : 4
+};
+properties.cncjsPassword = {
+  title      : "Password",
+  description: "Stored as readable text with the post settings. Leave empty if cncjs has no user accounts.",
+  group      : "cncjs",
+  type       : "string",
+  value      : "",
+  scope      : "post",
+  order      : 5
+};
+
+/**
+ * @brief Turns a name from Fusion into a name for one file or folder.
+ * @param name - the name of a document, setup or operation
+ * @param fallback - the result if nothing is left of the name
+ * @return the name without characters that are not allowed in a file name
+ */
+function toCncjsFileName(name, fallback) {
+  var fileName = String(name)
+    .replace(/[<>:"\/\\|?*\x00-\x1f]/g, "_")
+    .substr(0, 80)
+    .replace(/^[.\s]+|[.\s]+$/g, ""); // a leading dot would hide the file
+  return fileName || fallback;
+}
+
+/**
+ * @brief Reads a parameter from every section of the program.
+ * @param parameterName - the name of the parameter, e.g. "operation-comment"
+ * @return the different values, in the order of the program
+ */
+function getDistinctSectionValues(parameterName) {
+  var values = [];
+  for (var i = 0; i < getNumberOfSections(); ++i) {
+    var section = getSection(i);
+    var value = section.hasParameter(parameterName) ? String(section.getParameter(parameterName)) : "";
+    if (value && values.indexOf(value) < 0) {
+      values.push(value);
+    }
+  }
+  return values;
+}
+
+/**
+ * @brief Builds the path of the program in the watch directory.
+ *   A program with several operations is named like the NC file, and one with several setups is
+ *   placed directly in the document folder.
+ * @return the path relative to the watch directory, separated by "/"
+ */
+function getCncjsFilePath() {
+  var ncFileName = FileSystem.getFilename(getOutputPath());
+  var dot = ncFileName.lastIndexOf(".");
+  var programFileName = dot > 0 ? ncFileName.substr(0, dot) : ncFileName;
+  var fileExtension = dot > 0 ? ncFileName.substr(dot) : "";
+
+  // Fusion adds the version, e.g. "Bracket v12". Without it, every version uses the same folder.
+  var documentName = String(getGlobalParameter("document-path", "")).replace(/ v\d+$/, "");
+  var operationNames = getDistinctSectionValues("operation-comment");
+
+  var path = [toCncjsFileName(documentName, "Untitled")];
+  if (cncjsSetupNames.length === 1) {
+    path.push(toCncjsFileName(cncjsSetupNames[0], "Setup"));
+  } else if (cncjsSetupNames.length === 0) {
+    warning("Fusion did not pass the name of the setup. The program is placed in the document folder of CNCjs.");
+  }
+  var name = operationNames.length === 1 ? operationNames[0] : programFileName;
+  path.push(toCncjsFileName(name, "program") + fileExtension);
+  return path.join("/");
+}
+
+/**
+ * @brief Reads the posted NC file and checks that it was read completely.
+ * @param path - the path of the NC file on this computer
+ * @return the G-code
+ */
+function readPostedProgram(path) {
+  var gcode = loadText(path, "utf-8");
+  var expectedSize = FileSystem.getFileSize(path);
+  var size = unescape(encodeURIComponent(gcode)).length;
+  var lineCount = gcode.split("\n").length - 1;
+  // The engine may convert CRLF to LF when it reads a file.
+  if (!size || (size !== expectedSize && size + lineCount !== expectedSize)) {
+    throw new Error("The NC file could not be read completely (" + size + " of " + expectedSize + " bytes).");
+  }
+  return gcode;
+}
+
+/**
+ * @brief Sends a request to the cncjs API.
+ * @param method - the HTTP method. The engine only sends GET and POST reliably, so every other
+ *   method is sent as POST with the X-HTTP-Method-Override header, which cncjs supports.
+ * @param url - the complete address
+ * @param token - the access token, or an empty string for signing in
+ * @param body - an object that is sent as JSON, or null
+ * @return an object with the HTTP status and the answer: { status, data }
+ */
+function sendCncjsRequest(method, url, token, body) {
+  var request = new XMLHttpRequest();
+  try {
+    var isSentAsPost = method !== "GET" && method !== "POST";
+    request.open(isSentAsPost ? "POST" : method, url, false, "", "");
+    if (isSentAsPost) {
+      request.setRequestHeader("X-HTTP-Method-Override", method);
+    }
+    request.setRequestHeader("Content-Type", "application/json");
+    if (token) {
+      request.setRequestHeader("Authorization", "Bearer " + token);
+    }
+    // Only ASCII is sent, so the result does not depend on how the engine encodes text.
+    request.send(body ? JSON.stringify(body).replace(/[\u007f-\uffff]/g, function (character) {
+      return "\\u" + ("0000" + character.charCodeAt(0).toString(16)).slice(-4);
+    }) : null);
+  } catch (e) {
+    throw new Error(method + " " + url + " failed: " + e);
+  }
+
+  var status = Number(request.status);
+  if (!status) {
+    throw new Error("No answer from " + url + ". Check the server address, the network and the certificate.");
+  }
+
+  var data = {};
+  try {
+    data = JSON.parse(request.response) || {};
+  } catch (e) {
+    // An answer without JSON, e.g. from a proxy. The status describes the problem.
+  }
+  return { status: status, data: data };
+}
+
+/**
+ * @brief Uploads a program to the watch directory.
+ * @param filePath - the path relative to the watch directory
+ * @param gcode - the G-code
+ */
+function uploadToCncjs(filePath, gcode) {
+  var server = String(getProperty("cncjsServer")).replace(/^\s+|[\s\/]+$/g, "");
+  if (!/^https?:\/\/./i.test(server)) {
+    throw new Error("Enter the server address in the CNCjs settings of the post, starting with http:// or https://.");
+  }
+
+  var signIn = sendCncjsRequest("POST", server + "/api/signin", "", {
+    name    : String(getProperty("cncjsUserName")),
+    password: String(getProperty("cncjsPassword"))
+  });
+  if (signIn.status === 401) {
+    throw new Error("cncjs refused the user name or password.");
+  }
+  if (signIn.status !== 200 || !signIn.data.token) {
+    throw new Error("Signing in failed with status " + signIn.status + ". Is this the address of cncjs?");
+  }
+  var token = signIn.data.token;
+
+  var watch = sendCncjsRequest("GET", server + "/api/watch/status", token, null);
+  if (watch.status !== 200) {
+    throw new Error("Reading the watch directory status failed with status " + watch.status + ".");
+  }
+  if (!watch.data.configured) {
+    throw new Error("cncjs has no watch directory configured.");
+  }
+  if (!watch.data.supportsFolders) {
+    throw new Error("This version of cncjs cannot manage folders in the watch directory.");
+  }
+
+  var upload = sendCncjsRequest("PUT", server + "/api/watch/file", token, {
+    file         : filePath,
+    data         : gcode,
+    createFolders: true,
+    overwrite    : !!getProperty("cncjsReplaceFile")
+  });
+  if (upload.status !== 200) {
+    throw new Error("Uploading " + filePath + " failed with status " + upload.status +
+      (upload.data.msg ? ": " + upload.data.msg : "."));
+  }
+  // A POST without the override reads the file instead, and also answers with 200 if it exists.
+  if (upload.data.file !== filePath || upload.data.data !== undefined) {
+    throw new Error("cncjs did not confirm that " + filePath + " was written.");
+  }
+}
+
+// The setup names arrive with onParameter, the sections are read in onClose, and the NC file is only
+// complete in onTerminate.
+var cncjsSetupNames = [];
+var cncjsFilePath = "";
+var onParameterOfPost = (typeof onParameter === "function") ? onParameter : null;
+var onCloseOfPost = onClose;
+var onTerminateOfPost = (typeof onTerminate === "function") ? onTerminate : null;
+
+onParameter = function (name, value) {
+  if (name === "job-description" && value && cncjsSetupNames.indexOf(String(value)) < 0) {
+    cncjsSetupNames.push(String(value));
+  }
+  if (onParameterOfPost) {
+    onParameterOfPost(name, value);
+  }
+};
+
+onClose = function () {
+  onCloseOfPost();
+  if (!getProperty("cncjsUpload")) {
+    return;
+  }
+  if (properties.splitFile && getProperty("splitFile") !== "none") {
+    error("The CNCjs upload does not support split files. Set 'Split file' to 'No splitting'.");
+    return;
+  }
+  cncjsFilePath = getCncjsFilePath();
+};
+
+onTerminate = function () {
+  if (onTerminateOfPost) {
+    onTerminateOfPost();
+  }
+  if (!cncjsFilePath) {
+    return;
+  }
+  try {
+    uploadToCncjs(cncjsFilePath, readPostedProgram(getOutputPath()));
+    log("Uploaded to CNCjs: " + cncjsFilePath);
+  } catch (e) {
+    error("Not uploaded to CNCjs. " + e.message);
+  }
+};
+// <<<<< CNCJS UPLOAD
