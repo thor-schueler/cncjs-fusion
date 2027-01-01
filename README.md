@@ -1,4 +1,4 @@
-# cncjs-fusion-post
+# cncjs-fusion
 
 Posts from Autodesk Fusion straight into the watch directory of [cncjs](https://github.com/cncjs/cncjs):
 
@@ -6,26 +6,32 @@ Posts from Autodesk Fusion straight into the watch directory of [cncjs](https://
 <document>/<setup>/<operation>.nc
 ```
 
-`cncjs-upload.cps` is a block that is appended to a copy of a milling post, such as Autodesk's Grbl post. It adds a **CNCjs** group to the post settings and uploads the file after posting. The G-code is not changed.
+`post/cncjs-upload.cps` is a block that is appended to Autodesk's Grbl post. It adds a **CNCjs** group to the post settings and uploads the file after posting. The G-code is not changed.
 
 ## Requirements
 
-- A cncjs server whose `GET /api/watch/status` answers with `supportsFolders: true` (branch `feat/watch-folder-api`), started with a watch directory.
+- A cncjs server whose `GET /api/watch/status` answers with `supportsFolders: true`, started with a watch directory. This is not part of a cncjs release yet.
 - With HTTPS: the computer that runs Fusion trusts the certificate of the server.
+- For the build: Bash and curl, e.g. in WSL.
 
 ## Installation
 
-1. Download `grbl.cps` from the [Autodesk post library](https://cam.autodesk.com/hsmposts?p=grbl).
-2. Append the block:
+1. Build the post:
 
    ```sh
-   cat grbl.cps cncjs-upload.cps > grbl-cncjs.cps
+   post/build.sh
    ```
 
-3. In Fusion, open **Manage > Post Library** in the Manufacture workspace and import `grbl-cncjs.cps` into the local library.
-4. Post an operation with **Grbl (CNCjs upload)** and enter the server address in the **CNCjs** group.
+   This downloads Autodesk's Grbl post and creates `build/grbl-cncjs.cps`. Git ignores the `build` folder. If the download fails, get the post from the [Autodesk post library](https://cam.autodesk.com/hsmposts?p=grbl) and run `post/build.sh <file>`.
 
-The combined file contains Autodesk's post, which is under Autodesk's copyright. Do not publish it; share the block instead.
+2. Copy `build/grbl-cncjs.cps` to Fusion's local posts:
+
+   - Windows: `%APPDATA%\Autodesk\Fusion 360 CAM\Posts`
+   - macOS: `~/Library/Application Support/Autodesk/Fusion 360 CAM/Posts`
+
+3. Post an operation with **Grbl (CNCjs upload)** and enter the server address in the **CNCjs** group.
+
+Autodesk's post is under Autodesk's copyright and is not part of this repository. Do not publish the combined file.
 
 ## Behavior
 
@@ -41,7 +47,7 @@ The combined file contains Autodesk's post, which is under Autodesk's copyright.
 ## Tests
 
 ```sh
-node test/run.js <server> <watch directory> [user password]
+node post/test/run.js <server> <watch directory> [user password]
 ```
 
-The tests run the block with stand-ins for Fusion's engine against a real cncjs server. They write to the watch directory, so use an empty one..
+The tests run the block with stand-ins for Fusion's engine against a real cncjs server. They write to the watch directory, so use an empty one.
