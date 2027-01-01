@@ -70,6 +70,15 @@ properties.cncjsReplaceFile = {
   scope      : "post",
   order      : 3
 };
+properties.cncjsDeleteLocalFile = {
+  title      : "Delete local file after upload",
+  description: "Deletes the NC file on this computer about 10 seconds after cncjs has confirmed the upload. Only on Windows. Disable 'Open NC file in editor' as well.",
+  group      : "cncjs",
+  type       : "boolean",
+  value      : false,
+  scope      : "post",
+  order      : 4
+};
 properties.cncjsUserName = {
   title      : "User name",
   description: "Leave empty if cncjs has no user accounts.",
@@ -77,7 +86,7 @@ properties.cncjsUserName = {
   type       : "string",
   value      : "",
   scope      : "post",
-  order      : 4
+  order      : 5
 };
 properties.cncjsPassword = {
   title      : "Password",
@@ -86,7 +95,7 @@ properties.cncjsPassword = {
   type       : "string",
   value      : "",
   scope      : "post",
-  order      : 5
+  order      : 6
 };
 
 /**
@@ -257,6 +266,32 @@ function uploadToCncjs(filePath, gcode) {
   }
 }
 
+/**
+ * @brief Deletes the NC file on this computer about 10 seconds after posting. Fusion reports an error
+ *   if the file is missing when the post ends, so a separate PowerShell process deletes it later.
+ *   A file that was posted again in the meantime is kept for the upload that is still running.
+ * @param path - the path of the NC file on this computer
+ */
+function deleteLocalFileLater(path) {
+  if (getPlatform() !== "WIN32") {
+    warning("The local file was not deleted, because this is only supported on Windows: " + path);
+    return;
+  }
+  // PowerShell also accepts typographic quotes as single quotes. A quote is escaped by doubling it.
+  var quotedPath = "'" + path.replace(/['\u2018-\u201b]/g, "$&$&") + "'";
+  var command = "$path = " + quotedPath + "; " +
+    "Start-Sleep -Seconds 2; " +
+    "$posted = (Get-Item -LiteralPath $path).LastWriteTimeUtc; " +
+    "Start-Sleep -Seconds 8; " +
+    "if ((Get-Item -LiteralPath $path).LastWriteTimeUtc -eq $posted) { Remove-Item -LiteralPath $path }";
+  try {
+    executeNoWait("powershell.exe", "-NoProfile -NonInteractive -WindowStyle Hidden -Command \"" + command + "\"", true, "");
+    log("The local file will be deleted in about 10 seconds: " + path);
+  } catch (e) {
+    warning("The program was uploaded to CNCjs, but the local file could not be deleted: " + e);
+  }
+}
+
 // The setup names arrive with onParameter, the sections are read in onClose, and the NC file is only
 // complete in onTerminate.
 var cncjsSetupNames = [];
@@ -298,6 +333,10 @@ onTerminate = function () {
     log("Uploaded to CNCjs: " + cncjsFilePath + " (post version " + getCncjsPostVersionText() + ")");
   } catch (e) {
     error("Not uploaded to CNCjs (post version " + getCncjsPostVersionText() + "). " + e.message);
+    return;
+  }
+  if (getProperty("cncjsDeleteLocalFile")) {
+    deleteLocalFileLater(getOutputPath());
   }
 };
 // <<<<< CNCJS UPLOAD

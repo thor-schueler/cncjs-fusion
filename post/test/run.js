@@ -29,10 +29,10 @@ class XMLHttpRequest {
   }
 }
 
-const post = ({ settings = {}, doc = 'Bracket v12', sections = [['Setup1', 'Face1']], gcode = 'G21\nG0 X1\nM30\n', splitFile, truncate, name = '1001.nc' }) => {
+const post = ({ settings = {}, doc = 'Bracket v12', sections = [['Setup1', 'Face1']], gcode = 'G21\nG0 X1\nM30\n', splitFile, truncate, platform = 'WIN32', blocked, name = '1001.nc' }) => {
   const out = path.join(temp, name);
   fs.writeFileSync(out, gcode);
-  const result = { errors: [], logs: [], calls: [], warnings: [] };
+  const result = { errors: [], logs: [], calls: [], warnings: [], started: [] };
   const context = {
     XMLHttpRequest, result,
     CAPABILITY_MACHINE_SIMULATION: 4, capabilities: 5, description: 'Grbl',
@@ -46,6 +46,8 @@ const post = ({ settings = {}, doc = 'Bracket v12', sections = [['Setup1', 'Face
     },
     getOutputPath: () => out,
     FileSystem: { getFilename: path.basename, getFileSize: (f) => fs.statSync(f).size },
+    getPlatform: () => platform,
+    executeNoWait: (...args) => { if (blocked) { throw new Error('blocked'); } result.started.push(args); },
     loadText: (f) => { const t = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n'); return truncate ? t.slice(0, 5) : t; },
     error: (m) => result.errors.push(m), log: (m) => result.logs.push(m), warning: (m) => result.warnings.push(m),
   };
@@ -58,6 +60,7 @@ const post = ({ settings = {}, doc = 'Bracket v12', sections = [['Setup1', 'Face
   context.onClose();
   context.onTerminate();
   assert.deepStrictEqual(result.calls, ['onClose']);
+  result.out = out;
   return result;
 };
 const stored = (f) => fs.readFileSync(path.join(watchDir, f), 'utf8');
@@ -76,6 +79,37 @@ const tests = {
   'accepts a trailing slash in the address': () => ok(post({ settings: { cncjsServer: server + '/ ' } })),
   'does nothing when disabled': () => { const r = post({ settings: { cncjsUpload: false }, sections: [['Off', 'Off']] }); ok(r); assert(!fs.existsSync(path.join(watchDir, 'Bracket/Off'))); },
   'warns when there is no setup name': () => { const x = post({ sections: [['', 'NoSetup']] }); ok(x); assert.strictEqual(x.warnings.length, 1); stored('Bracket/NoSetup.nc'); },
+  'keeps the local file by default': () => { const x = post({}); ok(x); assert.deepStrictEqual(x.started, []); },
+  'deletes the local file later when asked to': () => {
+    const x = post({ settings: { cncjsDeleteLocalFile: true }, name: "it's \u2019 50% & $x [1].nc" });
+    ok(x);
+    assert.deepStrictEqual(x.warnings, []);
+    assert(fs.existsSync(x.out)); // Fusion needs the file when the post ends
+    assert.strictEqual(x.started.length, 1);
+    const [program, args, hide] = x.started[0];
+    assert.strictEqual(program, 'powershell.exe');
+    assert.strictEqual(hide, true);
+    assert.strictEqual(args.match(/"/g).length, 2);
+    if (process.env.PWSH) { // the path of PowerShell, to run the real command
+      const command = args.match(/-Command "(.*)"$/)[1];
+      const other = path.join(temp, "it's \u2019 50% & $x 1.nc");
+      fs.writeFileSync(other, '');
+      execFileSync(process.env.PWSH, ['-NoProfile', '-NonInteractive', '-Command', command]);
+      assert(!fs.existsSync(x.out));
+      assert(fs.existsSync(other));
+      fs.writeFileSync(x.out, 'first');
+      const child = require('child_process').spawn('sh', ['-c', 'sleep 6; echo second > "$0"', x.out]);
+      execFileSync(process.env.PWSH, ['-NoProfile', '-NonInteractive', '-Command', command]);
+      child.unref();
+      assert.strictEqual(fs.readFileSync(x.out, 'utf8'), 'second\n');
+      console.log('      real PowerShell command checked');
+    }
+  },
+  'keeps the local file when the upload fails': () => { const x = post({ settings: { cncjsDeleteLocalFile: true, cncjsServer: 'http://localhost:9' } }); fails(x, /No answer/); assert.deepStrictEqual(x.started, []); },
+  'keeps the local file when cncjs keeps its own': () => { const x = post({ settings: { cncjsDeleteLocalFile: true, cncjsReplaceFile: false } }); fails(x, /409/); assert.deepStrictEqual(x.started, []); },
+  'keeps the local file when the upload is disabled': () => { const x = post({ settings: { cncjsDeleteLocalFile: true, cncjsUpload: false } }); ok(x); assert.deepStrictEqual(x.started, []); },
+  'warns when PowerShell cannot be started': () => { const x = post({ settings: { cncjsDeleteLocalFile: true }, blocked: true }); ok(x); assert.strictEqual(x.warnings.length, 1); },
+  'warns on other systems than Windows': () => { const x = post({ settings: { cncjsDeleteLocalFile: true }, platform: 'OSX' }); ok(x); assert.strictEqual(x.warnings.length, 1); assert.deepStrictEqual(x.started, []); },
   'refuses split files': () => fails(post({ splitFile: 'tool' }), /split files/),
   'refuses an incompletely read file': () => fails(post({ truncate: true }), /read completely/),
   'reports a missing address': () => fails(post({ settings: { cncjsServer: '' } }), /Enter the server address/),

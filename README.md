@@ -72,6 +72,7 @@ Autodesk's post is under Autodesk's copyright and is not part of this repository
 - Characters that are not allowed in file names become `_`.
 - A program with several operations is named like the NC file. A program with several setups is placed in the document folder.
 - An existing file is replaced, unless **Replace existing file** is disabled.
+- Fusion always writes a local file first. **Delete local file after upload** deletes it about 10 seconds after cncjs has confirmed the upload, because Fusion reports an error if the file is missing when the post ends. It is disabled by default and only works on Windows. Disable **Open NC file in editor** when you use it.
 - If the upload fails, posting fails with a message.
 - cncjs does not load the file. A program that is already loaded stays the old one until it is loaded again.
 - **Split file** is not supported.
