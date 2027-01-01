@@ -140,7 +140,7 @@ class Inputs(Collection):
 class Command:
     def __init__(self):
         self.commandInputs = Inputs()
-        self.inputChanged, self.validateInputs, self.execute = Event(), Event(), Event()
+        self.inputChanged, self.validateInputs, self.execute, self.destroy = Event(), Event(), Event(), Event()
         self.setDialogInitialSize = self.setDialogMinimumSize = lambda width, height: None
 
 
@@ -174,6 +174,8 @@ class Fusion:
 
     def __init__(self):
         self.messages = []
+        self.logs = []
+        self.log = self.logs.append
         self.cancel_after = None
         self.progress = None
         self.definitions = Collection()

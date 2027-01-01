@@ -4,6 +4,7 @@ import html
 import os
 import shutil
 import tempfile
+import time
 from dataclasses import dataclass, field
 
 import adsk.cam
@@ -106,6 +107,7 @@ class PostDialog:
         connect(command.inputChanged, adsk.core.InputChangedEventHandler, self._input_changed, self._handlers)
         connect(command.validateInputs, adsk.core.ValidateInputsEventHandler, self._validate, self._handlers)
         connect(command.execute, adsk.core.CommandEventHandler, self._execute, self._handlers)
+        connect(command.destroy, adsk.core.CommandEventHandler, self._close, self._handlers)
 
     def _read_setups(self, document_name):
         setups = list(self._cam.setups)
@@ -187,12 +189,16 @@ class PostDialog:
         @brief Connects to cncjs with the settings in the dialog and lists the files of each setup.
         """
         server = self._server.value.strip().rstrip('/')
+        self._close()
         self._existing = {}
+        client = None
         try:
             client = CncjsClient(server, self._user_name.value, self._password.value)
             for _, setup_row in self._setups:
                 self._existing[setup_row.folder] = client.list_files(setup_row.folder)
         except CncjsError as error:
+            if client:
+                client.close()
             self._show_disconnected(str(error))
             return
         self._client = client
@@ -203,12 +209,20 @@ class PostDialog:
         self._status.formattedText = f'Connected to {html.escape(server)}'
         self._update_files()
 
+    def _close(self, _args=None):
+        """
+        @brief Closes the connection to cncjs, also when Fusion closes the dialog.
+        """
+        if self._client:
+            self._client.close()
+            self._client = None
+
     def _show_disconnected(self, reason):
         """
         @brief Shows that there is no connection. Posting is not possible then.
         @param reason - what the user has to know or to do
         """
-        self._client = None
+        self._close()
         self._existing = {}
         self._status.formattedText = f'<b>Not connected.</b> {html.escape(reason)}'
         self._update_files()
@@ -276,6 +290,7 @@ class PostDialog:
         uploaded = []
         failures = []
         was_cancelled = False
+        self._posting_time = self._upload_time = 0.0
 
         progress = ui.createProgressDialog()
         progress.isCancelButtonShown = True
@@ -298,6 +313,8 @@ class PostDialog:
             progress.hide()
             shutil.rmtree(temp_folder, ignore_errors=True)
 
+        adsk.core.Application.get().log(
+            f'{TITLE}: posting {self._posting_time:.1f} s, upload {self._upload_time:.1f} s')
         self._show_result(ui, len(rows), uploaded, failures, was_cancelled)
 
     def _post_and_upload(self, row, index, temp_folder):
@@ -310,13 +327,17 @@ class PostDialog:
         """
         folder = os.path.join(temp_folder, str(index))
         os.mkdir(folder)
+        start = time.monotonic()
         program = posting.post_operation(
             self._cam, row.operation, self._post, 1001 + index,
             f'{row.setup_name} - {row.operation.name}', folder)
         with open(program, 'rb') as file:
             content = file.read()
         path = row.file.path(os.path.splitext(program)[1])
+        posted = time.monotonic()
         self._client.upload(path, content)
+        self._posting_time += posted - start
+        self._upload_time += time.monotonic() - posted
         return path
 
     @staticmethod

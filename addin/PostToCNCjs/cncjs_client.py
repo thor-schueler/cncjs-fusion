@@ -1,10 +1,10 @@
 """Access to the watch directory of cncjs over its API. Does not need Fusion."""
 
+import http.client
 import json
+import socket
 import ssl
-import urllib.error
 import urllib.parse
-import urllib.request
 
 TIMEOUT_CONNECT = 5
 TIMEOUT_UPLOAD = 120
@@ -14,8 +14,54 @@ class CncjsError(Exception):
     """A problem that is described for the user."""
 
 
+def open_socket(host, port, timeout):
+    """
+    @brief Connects to a server, first over IPv4. For "localhost", Python would try IPv6 first, and
+      Windows needs 2 seconds to refuse that if the server only listens on IPv4.
+    @param host - the name or the address of the server
+    @param port - the port
+    @param timeout - the time to wait for each address, in seconds
+    @return the connected socket
+    """
+    addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    addresses.sort(key=lambda entry: entry[0] != socket.AF_INET)
+    problem = None
+    for family, kind, protocol, _, address in addresses:
+        connection = None
+        try:
+            connection = socket.socket(family, kind, protocol)
+            connection.settimeout(timeout)
+            connection.connect(address)
+            connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            return connection
+        except OSError as error:
+            if connection:
+                connection.close()
+            problem = problem or error
+    raise problem or OSError('no address found')
+
+
+class HttpConnection(http.client.HTTPConnection):
+    """An HTTP connection that uses open_socket."""
+
+    def connect(self):
+        self.sock = open_socket(self.host, self.port, self.timeout)
+
+
+class HttpsConnection(http.client.HTTPSConnection):
+    """An HTTPS connection that uses open_socket."""
+
+    def __init__(self, host, port, timeout, context):
+        super().__init__(host, port, timeout=timeout, context=context)
+        self._tls = context
+
+    def connect(self):
+        self.sock = self._tls.wrap_socket(
+            open_socket(self.host, self.port, self.timeout), server_hostname=self.host)
+
+
 class CncjsClient:
-    """A signed-in connection to cncjs."""
+    """A signed-in client of cncjs. All requests use one connection, as opening one takes time."""
 
     def __init__(self, server, user_name='', password=''):
         """
@@ -26,9 +72,17 @@ class CncjsClient:
         """
         self._server = server.strip().rstrip('/')
         self._token = ''
-        # Uses the certificates that the operating system trusts, including an own authority.
-        self._ssl_context = ssl.create_default_context()
+        self._connection = None
+        self._was_used = False  # whether the last request used an open connection
+        self._base_path = ''
 
+        try:
+            self._sign_in(user_name, password)
+        except CncjsError:
+            self.close()
+            raise
+
+    def _sign_in(self, user_name, password):
         status, data = self._send_json('POST', '/api/signin', {'name': user_name, 'password': password})
         if status == 401:
             raise CncjsError('cncjs refused the user name or password.')
@@ -88,17 +142,18 @@ class CncjsClient:
         if self._token:
             headers['Authorization'] = f'Bearer {self._token}'
         try:
-            request = urllib.request.Request(self._server + path, data=content, headers=headers, method=method)
             try:
-                answer = urllib.request.urlopen(request, timeout=timeout, context=self._ssl_context)
-            except urllib.error.HTTPError as error:  # an answer with an error status
-                answer = error
-            with answer:
-                status, text = answer.status, answer.read()
-                location = answer.headers.get('Location')
-        except (OSError, ValueError) as error:  # URLError is an OSError, a wrong address a ValueError
-            reason = getattr(error, 'reason', error)
-            raise CncjsError(f'Could not connect to {self._server} ({reason}).') from error
+                answer = self._request(method, path, content, headers, timeout)
+            except (http.client.RemoteDisconnected, ConnectionError):
+                # cncjs closes a connection that was not used for a few seconds. Repeating is safe,
+                # because every request has the same result when it is sent twice.
+                if not self._was_used:
+                    raise
+                answer = self._request(method, path, content, headers, timeout)
+            status, text, location = answer
+        except (OSError, ValueError, http.client.HTTPException) as error:
+            self.close()
+            raise CncjsError(f'Could not connect to {self._server} ({error}).') from error
 
         if 300 <= status < 400 and location:
             target = urllib.parse.urlsplit(urllib.parse.urljoin(self._server, location))
@@ -108,6 +163,43 @@ class CncjsClient:
         except ValueError:  # e.g. an error page of a proxy
             data = None
         return status, data if isinstance(data, dict) else {}
+
+    def _request(self, method, path, content, headers, timeout):
+        """
+        @brief Sends a request over the open connection, or over a new one if there is none.
+        @return the HTTP status, the content of the answer and the address of a redirect or None
+        """
+        self._was_used = self._connection is not None
+        if not self._connection:
+            self._connection = self._create_connection(timeout)
+        try:
+            self._connection.timeout = timeout
+            if self._connection.sock:
+                self._connection.sock.settimeout(timeout)
+            self._connection.request(method, self._base_path + path, content, headers)
+            answer = self._connection.getresponse()
+            return answer.status, answer.read(), answer.headers.get('Location')
+        except (OSError, http.client.HTTPException):
+            self.close()
+            raise
+
+    def _create_connection(self, timeout):
+        url = urllib.parse.urlsplit(self._server)
+        self._base_path = url.path
+        if url.scheme == 'http' and url.hostname:
+            return HttpConnection(url.hostname, url.port or 80, timeout=timeout)
+        if url.scheme == 'https' and url.hostname:
+            # Uses the certificates that the operating system trusts, including an own authority.
+            return HttpsConnection(url.hostname, url.port or 443, timeout, ssl.create_default_context())
+        raise ValueError('the address must start with http:// or https://')
+
+    def close(self):
+        """
+        @brief Closes the connection. The next request opens a new one.
+        """
+        if self._connection:
+            self._connection.close()
+            self._connection = None
 
     @staticmethod
     def _describe(action, status, data):

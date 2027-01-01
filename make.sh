@@ -121,6 +121,7 @@ test_addin() {
   fi
   echo "Testing the add-in with $("$python" --version | tr -d '\r') ($python)"
   "$python" -B addin/test/test_package.py
+  "$python" -B addin/test/test_cncjs_client.py
   if [[ $# -gt 0 ]]; then
     "$python" -B addin/test/test_addin.py "$@"
   else

@@ -56,7 +56,12 @@ class AddinTest(unittest.TestCase):
     def open(self, *setups, name='Bracket v12'):
         self.cam = Cam(setups, self.personal, self.generic)
         fusion.open_document(name, self.cam)
-        return fusion.click('cncjsPost')
+        return self.click()
+
+    def click(self):
+        command = fusion.click('cncjsPost')
+        self.addCleanup(command.destroy.fire)
+        return command
 
     @staticmethod
     def table(command):
@@ -229,7 +234,7 @@ class AddinTest(unittest.TestCase):
         self.assertEqual(len(self.stored()), 3)
         with open(settings.settings_path(), encoding='utf-8') as file:
             self.assertFalse(PASSWORD and PASSWORD in file.read())
-        self.assertFalse(self.are_settings_open(fusion.click('cncjsPost')))
+        self.assertFalse(self.are_settings_open(self.click()))
 
     def test_changed_server_needs_a_new_connection(self):
         self.write(os.path.join(WATCH, 'Bracket/Setup1'), '09 Old.nc', 'old')

@@ -9,8 +9,9 @@ import adsk.cam
 import adsk.core
 
 TIMEOUT_POST = 120
-STABLE_TIME = 0.6  # a file counts as complete when its size has not changed for this time
-POLL_TIME = 0.1
+STABLE_TIME = 0.6  # a file counts as complete when its size has not changed for this time,
+STABLE_TIME_AT_END = 0.1  # or for this time if it has a program end
+POLL_TIME = 0.05
 
 
 class PostingError(Exception):
@@ -118,10 +119,13 @@ def wait_for_program(folder):
         now = time.monotonic()
         if state != last_state:
             last_state, stable_since = state, now
-        elif state and all(size for _, size in state) and now - stable_since >= STABLE_TIME:
-            if len(state) > 1:
+        elif state and all(size for _, size in state) and now - stable_since >= STABLE_TIME_AT_END:
+            path = os.path.join(folder, state[0][0])
+            is_stable = now - stable_since >= STABLE_TIME
+            if len(state) > 1 and is_stable:
                 raise PostingError('The post wrote several files. Posts that split a program are not supported.')
-            return os.path.join(folder, state[0][0])
+            if len(state) == 1 and (is_stable or has_program_end(read_text(path))):
+                return path
         adsk.doEvents()
         time.sleep(POLL_TIME)
     raise PostingError(describe_failure(folder))
@@ -134,7 +138,8 @@ def has_program_end(gcode):
     @return True if it does
     """
     lines = [line.strip() for line in gcode.splitlines() if line.strip()]
-    return bool(lines) and re.fullmatch(r'%|(N\d+\s*)?M(30|0?2)\b.*', lines[-1], re.IGNORECASE) is not None
+    # Some programs also start with %, so a single line is not an end.
+    return len(lines) > 1 and re.fullmatch(r'%|(N\d+\s*)?M(30|0?2)\b.*', lines[-1], re.IGNORECASE) is not None
 
 
 def describe_failure(folder):
