@@ -221,3 +221,15 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Autodesk's post is downloaded by the build and must not be committed
+grbl.cps
+# grbl-cncjs.cps
+
+# Posted programs
+*.nc
+!addin/test/fixtures/*.nc
+
+# Fusion add-in: settings of the local editor
+.vscode/
+.env
