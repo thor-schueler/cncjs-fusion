@@ -18,19 +18,19 @@ The number is the position of the operation in its setup, so the files are liste
 
 ## Installation
 
-1. Copy the folder `PostToCNCjs` to Fusion's folder for add-ins. In PowerShell, from the root of the repository:
+1. Test and install the add-in, from the root of the repository. This works in Git Bash, in WSL and on macOS, and needs Python 3.10 or later. On Windows, it uses the Python of Fusion if it finds it.
 
-   ```powershell
-   Copy-Item -Recurse -Force addin\PostToCNCjs "$env:APPDATA\Autodesk\Autodesk Fusion 360\API\AddIns\"
+   ```sh
+   ./make.sh deploy
    ```
 
-   On macOS, the folder is `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns`.
+   To install it by hand instead, copy the folder `addin/PostToCNCjs` to `%APPDATA%\Autodesk\Autodesk Fusion 360\API\AddIns`, on macOS to `~/Library/Application Support/Autodesk/Autodesk Fusion 360/API/AddIns`.
 
 2. In Fusion, press **Shift+S** to open **Scripts and Add-Ins**, select **PostToCNCjs** and run it. It starts by itself the next time.
 
 3. In the **Manufacture** workspace, open **Actions > CNCjs Settings**, enter the server address, choose the post and click **Save**. The message shows whether the connection works.
 
-To update the add-in, stop it in **Scripts and Add-Ins**, copy the folder again and run it.
+To update the add-in, run `./make.sh deploy` again. Then stop and run it in **Scripts and Add-Ins**, because Fusion uses the old version until then. The settings are kept.
 
 ## Posting
 
@@ -64,7 +64,11 @@ If an operation fails, the others are still posted. A message at the end shows w
 ## Tests
 
 ```sh
-python addin/test/test_addin.py <server> <watch directory> [user password]
+./make.sh test
 ```
 
-The tests need Python 3.10 or later. They run the add-in with a stand-in for Fusion against a real cncjs server. They write to the watch directory and **empty it first**, so use one that is only for tests.
+The tests run the add-in with stand-ins for Fusion and cncjs, without and with user accounts. To test with a real cncjs server, give its address and its watch directory, which must be empty:
+
+```sh
+./make.sh test addin http://localhost:8000 /tmp/watch [user password]
+```

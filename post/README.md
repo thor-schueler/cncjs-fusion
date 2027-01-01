@@ -96,7 +96,8 @@ On macOS, the post only uses the post engine. Use HTTP in the local network if i
 
 The Post Library can import a new post, but it cannot replace an existing one. Use one of these ways:
 
-- **Replace the file** in Fusion's folder for local posts with the new `build/grbl-cncjs.cps`:
+- **Run `./make.sh deploy post`** from the root of the repository. It tests and builds the post and replaces the file in Fusion. The tests need Node.js, Python, curl and OpenSSL.
+- **Replace the file by hand** in Fusion's folder for local posts with the new `build/grbl-cncjs.cps`:
   - Windows: `%APPDATA%\Autodesk\Fusion 360 CAM\Posts`
   - macOS: `~/Library/Application Support/Autodesk/Fusion 360 CAM/Posts`
 - **Delete the post** in the Post Library and import it again.
@@ -131,7 +132,11 @@ The description on the **Info** tab shows the normal version and the version of 
 ## Tests
 
 ```sh
-node post/test/run.js <server> <watch directory> [user password]
+./make.sh test post
 ```
 
-The tests need Node.js, curl and OpenSSL. They run the block with stand-ins for Fusion's engine against a real cncjs server. They write to the watch directory, so use an empty one.
+The tests need Node.js, Python, curl and OpenSSL. They run the block with stand-ins for Fusion's engine and cncjs, without and with user accounts. To test with a real cncjs server, give its address and its watch directory, which must be empty:
+
+```sh
+./make.sh test post http://localhost:8000 /tmp/watch [user password]
+```

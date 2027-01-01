@@ -89,9 +89,9 @@ class Cam:
             write(target, gcode[:-4])
         elif operation.behavior == 'late':  # appears after the call, in two parts
             def write_late():
-                time.sleep(0.3)
+                time.sleep(0.05)
                 write(target, gcode[:10])
-                time.sleep(0.3)
+                time.sleep(0.05)
                 write(target, gcode)
             threading.Thread(target=write_late).start()
         return True

@@ -1,7 +1,8 @@
-"""Tests the add-in with a stand-in for Fusion against a real cncjs server.
+"""Tests the add-in with a stand-in for Fusion against a cncjs server.
 
 Usage: python addin/test/test_addin.py <server> <watch directory> [user password]
-The tests empty the watch directory, so use one that is only for tests.
+The watch directory must be empty. The tests delete their files at the end.
+./make.sh test runs them with a stand-in for cncjs.
 """
 
 import html
@@ -22,6 +23,7 @@ from PostToCNCjs.program_files import clean_name, document_folder, plan_files
 
 SERVER, WATCH, *LOGIN = sys.argv[1:] or ['', '']
 USER, PASSWORD = LOGIN or ('', '')
+posting.STABLE_TIME, posting.POLL_TIME = 0.15, 0.01  # the stand-in for Fusion is faster
 
 
 class AddinTest(unittest.TestCase):
@@ -29,8 +31,7 @@ class AddinTest(unittest.TestCase):
         self.temp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.temp)
         os.environ['APPDATA'] = self.temp
-        for name in os.listdir(WATCH):
-            shutil.rmtree(os.path.join(WATCH, name))
+        self.addCleanup(self.empty_watch_directory)
         self.personal, self.generic = os.path.join(self.temp, 'my'), os.path.join(self.temp, 'fusion')
         self.write(self.generic, 'grbl.cps', 'description = "Grbl";\nextension = "nc";\n')
         self.write(self.personal, 'grbl-cncjs.cps', '// >>>>> CNCJS UPLOAD\n')
@@ -40,6 +41,11 @@ class AddinTest(unittest.TestCase):
         settings.session_password = PASSWORD
         addin.run(None)
         self.addCleanup(addin.stop, None)
+
+    @staticmethod
+    def empty_watch_directory():
+        for name in os.listdir(WATCH):
+            shutil.rmtree(os.path.join(WATCH, name))
 
     @staticmethod
     def write(folder, name, text=''):
@@ -230,4 +236,6 @@ class AddinTest(unittest.TestCase):
 if __name__ == '__main__':
     if not SERVER:
         sys.exit(__doc__)
+    if os.listdir(WATCH):
+        sys.exit(f'{WATCH} is not empty. The tests only run with an empty watch directory.')
     unittest.main(argv=sys.argv[:1])

@@ -20,7 +20,7 @@ There are two ways to do this. They work independently, so you only need one.
 | **Settings of the post** | Defaults of the post | Can be changed in the dialog for each program |
 | **Local file** | Temporary, deleted automatically | In the output folder, can be deleted automatically on Windows |
 | **Password** (only with user accounts) | Kept until Fusion is closed | Stored as readable text with the post settings |
-| **Installation** | Copy a folder | Build the post, then import it |
+| **Installation** | `./make.sh deploy` | `./make.sh deploy post` |
 | **Status** | In development | Works in Fusion on Windows |
 
 **In short:** use the add-in if you post several operations or whole setups. Use the post if you want to stay in Fusion's dialog and change the settings of the post there.
@@ -37,6 +37,19 @@ Both need a cncjs server that can manage folders in its watch directory, started
 - Characters that are not allowed in file names become `_`.
 - cncjs does not load a program automatically. A program that is already loaded stays the old one until you load it again.
 - With a personal Fusion license, programs cannot contain tool changes. Post each operation to its own file, and change the tool between the files.
+
+## Building and testing
+
+`make.sh` runs in Git Bash, in WSL and on macOS:
+
+| Command | What it does |
+| --- | --- |
+| `./make.sh test` | Tests the add-in |
+| `./make.sh test post` | Tests the post |
+| `./make.sh deploy` | Tests the add-in and installs it in Fusion |
+| `./make.sh deploy post` | Tests, builds and installs the post |
+
+If a test fails, nothing is installed.
 
 ## License
 
