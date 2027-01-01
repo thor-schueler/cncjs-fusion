@@ -8,7 +8,7 @@
 // directory (GET /api/watch/status answers with supportsFolders: true).
 
 // The version of this post as major.minor, each from 0 to 99. Set by hand.
-var cncjsPostVersion = "1.0";
+var cncjsPostVersion = "1.1";
 // Set by post/build.sh. The patch is the number of commits of this file since major.minor was set.
 var cncjsPostPatch = 0;
 var isCncjsTestBuild = true;

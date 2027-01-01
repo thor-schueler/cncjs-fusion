@@ -10,6 +10,11 @@
 #
 # Autodesk's post is under Autodesk's copyright. Do not commit or publish the content of build/.
 
+# Started with "sh", e.g. dash on Ubuntu: continue with Bash, which the rest of this script needs.
+if [ -z "${BASH_VERSION:-}" ]; then
+  exec bash "$0" "$@"
+fi
+
 set -euo pipefail
 
 readonly POST_URL="https://cam.autodesk.com/posts/download.php?name=grbl"
