@@ -1,0 +1,4 @@
+# Git for Windows would otherwise check these files out with CRLF, which Bash cannot run
+* text=auto
+*.sh text eol=lf
+*.cps text eol=lf
