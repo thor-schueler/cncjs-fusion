@@ -28,7 +28,7 @@ The number is the position of the operation in its setup, so the files are liste
 
 2. In Fusion, press **Shift+S** to open **Scripts and Add-Ins**, select **PostToCNCjs** and run it. It starts by itself the next time.
 
-3. In the **Manufacture** workspace, open **Actions > CNCjs Settings**, enter the server address, choose the post and click **Save**. The message shows whether the connection works.
+3. In the **Manufacture** workspace, click **Actions** below the toolbar icons and choose **Post to CNCjs Settings**. They also open by themselves when you use **Post to CNCjs** for the first time. Enter the server address, choose the post and click **Save**. The message shows whether the connection works.
 
 To update the add-in, run `./make.sh deploy` again. Then stop and run it in **Scripts and Add-Ins**, because Fusion uses the old version until then. The settings are kept.
 

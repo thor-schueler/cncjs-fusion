@@ -1,4 +1,4 @@
-"""The dialog with the settings."""
+"""The dialog with the settings of the add-in."""
 
 import adsk.cam
 import adsk.core
@@ -7,7 +7,9 @@ from . import posting, settings
 from .cncjs_client import CncjsClient, CncjsError
 from .events import connect
 
-TITLE = 'CNCjs Settings'
+COMMAND_ID = 'cncjsSettings'
+TITLE = 'Post to CNCjs Settings'
+MENU_PATH = f'Actions > {TITLE}'  # where the user finds it in the Manufacture workspace
 
 
 class SettingsDialog:

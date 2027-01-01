@@ -36,6 +36,7 @@ class AddinTest(unittest.TestCase):
         self.write(self.generic, 'grbl.cps', 'description = "Grbl";\nextension = "nc";\n')
         self.write(self.personal, 'grbl-cncjs.cps', '// >>>>> CNCJS UPLOAD\n')
         fusion.messages.clear()
+        fusion.started.clear()
         fusion.cancel_after = None
         settings.save_settings(settings.Settings(server=SERVER, user_name=USER))
         settings.session_password = PASSWORD
@@ -190,9 +191,11 @@ class AddinTest(unittest.TestCase):
     def test_missing_settings_operations_and_post(self):
         os.remove(settings.settings_path())
         self.open(*self.two_setups())
-        self.assertIn('Enter the server address', fusion.messages[-1])
+        self.assertIn('does not know the address of cncjs yet', fusion.messages[-1])
+        self.assertEqual(fusion.started, ['cncjsSettings'])
         self.open(Container('S', []))
         self.assertIn('no operations', fusion.messages[-1])
+        self.assertEqual(len(fusion.started), 1)
         settings.save_settings(settings.Settings(server=SERVER, post_location='local', post_file='gone.cps'))
         command = self.open(*self.two_setups())
         self.assertIn('Not found', command.commandInputs.itemById('post').text)

@@ -171,6 +171,7 @@ class Fusion:
 
     def __init__(self):
         self.messages = []
+        self.started = []  # commands that the add-in has started
         self.cancel_after = None
         self.progress = None
         self.definitions = Collection()
@@ -195,6 +196,7 @@ class Fusion:
         assert os.path.isfile(os.path.join(folder, '16x16.png')) and os.path.isfile(os.path.join(folder, '32x32.png'))
         item = Input(id=item_id, commandCreated=Event())
         item.deleteMe = lambda: self.definitions.remove(item)
+        item.execute = lambda: self.started.append(item_id)
         self.definitions.append(item)
         return item
 
@@ -210,6 +212,8 @@ class Fusion:
     def click(self, command_id):
         command = Command()
         self.definitions.itemById(command_id).commandCreated.fire(command=command)
+        if not command.commandInputs:  # without inputs, Fusion shows no dialog
+            command.execute.fire()
         return command
 
 

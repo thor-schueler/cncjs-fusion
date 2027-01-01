@@ -6,6 +6,8 @@ import adsk.core
 
 from .events import connect
 from .post_command import create_post_dialog
+from .settings_command import COMMAND_ID as SETTINGS_ID
+from .settings_command import TITLE as SETTINGS_TITLE
 from .settings_command import SettingsDialog
 
 WORKSPACE_ID = 'CAMEnvironment'
@@ -14,7 +16,7 @@ POST_PROCESS_ID = 'IronPostProcess'  # the button of Fusion that ours is placed 
 COMMANDS = (
     ('cncjsPost', 'Post to CNCjs', 'Posts operations straight into the watch directory of cncjs.',
      'resources/post', create_post_dialog),
-    ('cncjsSettings', 'CNCjs Settings', 'Sets the server and the post for Post to CNCjs.',
+    (SETTINGS_ID, SETTINGS_TITLE, 'Sets the address of cncjs and the post that the add-in uses.',
      'resources/settings', SettingsDialog),
 )
 

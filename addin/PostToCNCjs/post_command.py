@@ -13,6 +13,8 @@ from . import posting, settings
 from .cncjs_client import CncjsClient, CncjsError
 from .events import connect
 from .program_files import ProgramFile, find_unmatched, plan_files
+from .settings_command import COMMAND_ID as SETTINGS_ID
+from .settings_command import MENU_PATH as SETTINGS_PATH
 
 TITLE = 'Post to CNCjs'
 MAX_UNMATCHED = 8
@@ -173,11 +175,11 @@ class PostDialog:
         if self._client:
             server_text = f'{html.escape(self._settings.server)} (connected)'
         else:
-            server_text = f'<b>Not connected.</b> {html.escape(problem)}'
-        inputs.addTextBoxCommandInput('server', 'Server', server_text, 1 if self._client else 3, True)
+            server_text = f'<b>Not connected.</b> {html.escape(problem)}<br>Settings: {html.escape(SETTINGS_PATH)}'
+        inputs.addTextBoxCommandInput('server', 'Server', server_text, 1 if self._client else 4, True)
         post_text = html.escape(self._post.label) if self._post else \
-            '<b>Not found.</b> Choose a post in the CNCjs settings.'
-        inputs.addTextBoxCommandInput('post', 'Post', post_text, 1, True)
+            f'<b>Not found.</b> Choose a post in {html.escape(SETTINGS_PATH)}.'
+        inputs.addTextBoxCommandInput('post', 'Post', post_text, 1 if self._post else 2, True)
 
         unmatched = [
             f'{setup_row.rows[0].file.folder}/{name}'
@@ -280,7 +282,7 @@ def create_post_dialog(command):
     """
     @brief Opens the dialog, or explains what is missing.
     @param command - the command that Fusion has created
-    @return the dialog, or None
+    @return an object that must be kept while the command is active, or None
     """
     app = adsk.core.Application.get()
     document = app.activeDocument
@@ -289,6 +291,12 @@ def create_post_dialog(command):
         app.userInterface.messageBox('This document has no operations.', TITLE)
         return None
     if not settings.load_settings().server:
-        app.userInterface.messageBox('Enter the server address in the CNCjs Settings first.', TITLE)
-        return None
+        app.userInterface.messageBox(
+            'The add-in does not know the address of cncjs yet. Enter it in the settings of the add-in, '
+            f'which open now.\n\nLater, you find them under {SETTINGS_PATH}.', TITLE)
+        # This command has no inputs, so Fusion executes it at once. The settings can then follow.
+        handlers = []
+        connect(command.execute, adsk.core.CommandEventHandler,
+                lambda _: app.userInterface.commandDefinitions.itemById(SETTINGS_ID).execute(), handlers)
+        return handlers
     return PostDialog(command, cam, document.name)
