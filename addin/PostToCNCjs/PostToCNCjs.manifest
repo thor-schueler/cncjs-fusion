@@ -6,7 +6,7 @@
 	"description": {
 		"": "Posts operations, setups or all setups straight into the cncjs watch directory."
 	},
-	"version": "0.1.1",
+	"version": "0.1.2",
 	"runOnStartup": true,
 	"supportedOS": "windows|mac",
 	"editEnabled": true
