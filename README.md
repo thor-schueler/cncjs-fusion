@@ -55,4 +55,4 @@ If a test fails, nothing is installed.
 
 The code in this repository is under the [MIT license](LICENSE). Autodesk's Grbl post is under Autodesk's copyright and is not part of this repository.
 
-The icons of the add-in are based on the icon of [cncjs](https://github.com/cncjs/cncjs), Copyright (c) 2015-2017 Cheton Wu, which is under the [MIT license](https://github.com/cncjs/cncjs/blob/master/LICENSE).
+The icon of the add-in is based on the icon of [cncjs](https://github.com/cncjs/cncjs), Copyright (c) 2015-2017 Cheton Wu, which is under the [MIT license](https://github.com/cncjs/cncjs/blob/master/LICENSE).

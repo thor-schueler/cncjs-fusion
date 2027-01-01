@@ -28,7 +28,7 @@ The number is the position of the operation in its setup, so the files are liste
 
 2. In Fusion, press **Shift+S** to open **Scripts and Add-Ins**, select **PostToCNCjs** and run it. It starts by itself the next time.
 
-3. In the **Manufacture** workspace, click **Actions** below the toolbar icons and choose **Post to CNCjs Settings**. They also open by themselves when you use **Post to CNCjs** for the first time. Enter the server address, choose the post and click **Save**. The message shows whether the connection works.
+3. In the **Manufacture** workspace, click **Actions > Post to CNCjs**. The first time, the **Settings** at the bottom of the dialog are open: enter the server address and click **Connect**.
 
 To update the add-in, run `./make.sh deploy` again. Then stop and run it in **Scripts and Add-Ins**, because Fusion uses the old version until then. The settings are kept.
 
@@ -53,6 +53,17 @@ Click **Actions > Post to CNCjs**. What you have selected in the browser decides
 **Without operation** lists files in cncjs that do not match an operation, e.g. after it was renamed, moved or deleted, or files from the [post](../post/README.md), which have no number. They are not changed.
 
 If an operation fails, the others are still posted. A message at the end shows what was uploaded.
+
+## Settings
+
+The **Settings** section at the bottom of the dialog is closed while everything works. It opens by itself if there is no connection or the post is missing.
+
+| Setting | Meaning |
+| --- | --- |
+| Server address | The address that you open cncjs with, e.g. `https://cnc-pi.local` or `http://cnc-pi.local:8000` |
+| User name, Password | Only needed if cncjs has user accounts |
+| Connect | Connects to cncjs and saves the settings above. After a change, posting is only possible when the connection works. |
+| Post | The post processor. It is saved when you post. |
 
 ## Good to know
 

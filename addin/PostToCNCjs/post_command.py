@@ -13,8 +13,6 @@ from . import posting, settings
 from .cncjs_client import CncjsClient, CncjsError
 from .events import connect
 from .program_files import ProgramFile, find_unmatched, plan_files
-from .settings_command import COMMAND_ID as SETTINGS_ID
-from .settings_command import MENU_PATH as SETTINGS_PATH
 
 TITLE = 'Post to CNCjs'
 MAX_UNMATCHED = 8
@@ -27,12 +25,18 @@ class OperationRow:
     file: ProgramFile
     problem: str  # the reason why it cannot be posted, or an empty string
     checkbox: adsk.core.BoolValueCommandInput = None
+    file_cell: adsk.core.TextBoxCommandInput = None
+    status_cell: adsk.core.TextBoxCommandInput = None
 
 
 @dataclass
 class SetupRow:
     rows: list = field(default_factory=list)
     checkbox: adsk.core.BoolValueCommandInput = None
+
+    @property
+    def folder(self):
+        return self.rows[0].file.folder
 
     def postable(self):
         return [row for row in self.rows if not row.problem]
@@ -78,7 +82,7 @@ class PostDialog:
 
     def __init__(self, command, cam, document_name):
         """
-        @brief Reads the operations, connects to cncjs and creates the inputs.
+        @brief Reads the operations, creates the inputs and connects to cncjs.
         @param command - the command that Fusion has created
         @param cam - the CAM product of the document
         @param document_name - the name that Fusion shows
@@ -86,13 +90,18 @@ class PostDialog:
         self._handlers = []
         self._cam = cam
         self._settings = settings.load_settings()
-        self._post = posting.find_post(
-            posting.list_posts(cam), self._settings.post_location, self._settings.post_file)
-        self._client = None
+        self._posts = posting.list_posts(cam)
+        self._post = posting.find_post(self._posts, self._settings.post_location, self._settings.post_file)
+        self._client = None  # only set while the connection matches the settings in the dialog
+        self._existing = {}  # the file names in cncjs by folder
 
         self._setups = self._read_setups(document_name)
-        problem, existing = self._connect()
-        self._create_inputs(command, problem, existing)
+        self._create_inputs(command)
+        if self._settings.server:
+            self._connect()
+        else:
+            self._show_disconnected('Enter the server address in the settings below and click Connect.')
+        self._settings_group.isExpanded = not (self._client and self._post)
 
         connect(command.inputChanged, adsk.core.InputChangedEventHandler, self._input_changed, self._handlers)
         connect(command.validateInputs, adsk.core.ValidateInputsEventHandler, self._validate, self._handlers)
@@ -108,32 +117,17 @@ class PostDialog:
             (setup, SetupRow([
                 OperationRow(operation, setup.name, file, find_problem(operation))
                 for operation, file in zip(group, files)]))
-            for setup, group, files in zip(setups, operations, plan)]
+            for setup, group, files in zip(setups, operations, plan) if files]
 
-    def _connect(self):
+    def _create_inputs(self, command):
         """
-        @brief Connects to cncjs and lists the files of each setup.
-        @return the problem or an empty string, and the file names by folder
+        @brief Creates the inputs. What depends on cncjs or the post is filled in by _update_files.
+        @param command - the command that Fusion has created
         """
-        existing = {}
-        try:
-            self._client = CncjsClient(
-                self._settings.server, self._settings.user_name, settings.session_password)
-            for _, setup_row in self._setups:
-                if setup_row.rows:
-                    folder = setup_row.rows[0].file.folder
-                    existing[folder] = self._client.list_files(folder)
-            return '', existing
-        except CncjsError as error:
-            self._client = None
-            return str(error), {}
-
-    def _create_inputs(self, command, problem, existing):
         command.okButtonText = 'Post'
-        command.setDialogInitialSize(620, 560)
+        command.setDialogInitialSize(620, 600)
         command.setDialogMinimumSize(460, 300)
         inputs = command.commandInputs
-        extension = posting.read_extension(self._post) if self._post else '.nc'
 
         selected = set()
         for setup, _ in self._setups:
@@ -141,58 +135,105 @@ class PostDialog:
 
         table = inputs.addTableCommandInput('operations', 'Operations', 4, '1:6:8:5')
         table.maximumVisibleRows = 16
-        cells = command.commandInputs
         line = 0
 
         def add_line(key, checkbox, *texts):
             nonlocal line
             table.addCommandInput(checkbox, line, 0)
+            cells = []
             for column, text in enumerate(texts, 1):
-                cell = cells.addTextBoxCommandInput(f'text_{key}_{column}', '', text, 1, True)
-                table.addCommandInput(cell, line, column)
+                cells.append(inputs.addTextBoxCommandInput(f'text_{key}_{column}', '', text, 1, True))
+                table.addCommandInput(cells[-1], line, column)
             line += 1
+            return cells
 
         for setup_index, (setup, setup_row) in enumerate(self._setups):
-            if not setup_row.rows:
-                continue
-            folder = setup_row.rows[0].file.folder
-            setup_row.checkbox = cells.addBoolValueInput(f'setup_{setup_index}', '', True, '', False)
+            setup_row.checkbox = inputs.addBoolValueInput(f'setup_{setup_index}', '', True, '', False)
             setup_row.checkbox.isEnabled = bool(setup_row.postable())
             add_line(f'setup_{setup_index}', setup_row.checkbox,
-                     f'<b>{html.escape(setup.name)}</b>', html.escape(f'{folder}/'), '')
+                     f'<b>{html.escape(setup.name)}</b>', html.escape(f'{setup_row.folder}/'), '')
             for row_index, row in enumerate(setup_row.rows):
                 key = f'{setup_index}_{row_index}'
                 is_ticked = not row.problem and (not selected or row.operation.operationId in selected)
-                row.checkbox = cells.addBoolValueInput(f'operation_{key}', '', True, '', is_ticked)
+                row.checkbox = inputs.addBoolValueInput(f'operation_{key}', '', True, '', is_ticked)
                 row.checkbox.isEnabled = not row.problem
-                file_name = row.file.stem + extension
-                status = row.problem
-                if not status and self._client:
-                    status = 'Replaces' if file_name in existing[folder] else 'New'
-                add_line(key, row.checkbox, html.escape(row.operation.name), html.escape(file_name), status)
+                _, row.file_cell, row.status_cell = add_line(
+                    key, row.checkbox, html.escape(row.operation.name), '', row.problem)
             self._update_setup(setup_row)
 
-        if self._client:
-            server_text = f'{html.escape(self._settings.server)} (connected)'
-        else:
-            server_text = f'<b>Not connected.</b> {html.escape(problem)}<br>Settings: {html.escape(SETTINGS_PATH)}'
-        inputs.addTextBoxCommandInput('server', 'Server', server_text, 1 if self._client else 4, True)
-        post_text = html.escape(self._post.label) if self._post else \
-            f'<b>Not found.</b> Choose a post in {html.escape(SETTINGS_PATH)}.'
-        inputs.addTextBoxCommandInput('post', 'Post', post_text, 1 if self._post else 2, True)
+        self._status = inputs.addTextBoxCommandInput('status', 'cncjs', '', 2, True)
+        self._unmatched = inputs.addTextBoxCommandInput('unmatched', 'Without operation', '', 4, True)
+        self._unmatched.tooltip = 'These files in cncjs do not match an operation. They are not changed.'
 
-        unmatched = [
-            f'{setup_row.rows[0].file.folder}/{name}'
-            for _, setup_row in self._setups if setup_row.rows
-            for name in find_unmatched(existing.get(setup_row.rows[0].file.folder, []),
-                                       [row.file for row in setup_row.rows])]
-        if unmatched:
-            lines = [html.escape(path) for path in unmatched[:MAX_UNMATCHED]]
-            if len(unmatched) > MAX_UNMATCHED:
-                lines.append(f'and {len(unmatched) - MAX_UNMATCHED} more')
-            unmatched_input = inputs.addTextBoxCommandInput(
-                'unmatched', 'Without operation', '<br>'.join(lines), min(len(lines), 5), True)
-            unmatched_input.tooltip = 'These files in cncjs do not match an operation. They are not changed.'
+        self._settings_group = inputs.addGroupCommandInput('settings', 'Settings')
+        children = self._settings_group.children
+        self._server = children.addStringValueInput('server', 'Server address', self._settings.server)
+        self._server.tooltip = 'The address that you open cncjs with, e.g. https://cnc-pi.local'
+        self._user_name = children.addStringValueInput('userName', 'User name', self._settings.user_name)
+        self._user_name.tooltip = 'Leave empty if cncjs has no user accounts.'
+        self._password = children.addStringValueInput('password', 'Password', settings.session_password)
+        self._password.isPassword = True
+        self._password.tooltip = 'Only kept until Fusion is closed.'
+        self._connect_button = children.addBoolValueInput('connect', 'Connection', False, '', False)
+        self._connect_button.text = 'Connect'
+        self._connect_button.tooltip = 'Connects to cncjs and saves the settings above.'
+        self._post_list = children.addDropDownCommandInput(
+            'post', 'Post', adsk.core.DropDownStyles.TextListDropDownStyle)
+        for post in self._posts:
+            self._post_list.listItems.add(post.label, post is self._post)
+
+    def _connect(self):
+        """
+        @brief Connects to cncjs with the settings in the dialog and lists the files of each setup.
+        """
+        server = self._server.value.strip().rstrip('/')
+        self._existing = {}
+        try:
+            client = CncjsClient(server, self._user_name.value, self._password.value)
+            for _, setup_row in self._setups:
+                self._existing[setup_row.folder] = client.list_files(setup_row.folder)
+        except CncjsError as error:
+            self._show_disconnected(str(error))
+            return
+        self._client = client
+        self._settings.server = server
+        self._settings.user_name = self._user_name.value
+        settings.save_settings(self._settings)
+        settings.session_password = self._password.value
+        self._status.formattedText = f'Connected to {html.escape(server)}'
+        self._update_files()
+
+    def _show_disconnected(self, reason):
+        """
+        @brief Shows that there is no connection. Posting is not possible then.
+        @param reason - what the user has to know or to do
+        """
+        self._client = None
+        self._existing = {}
+        self._status.formattedText = f'<b>Not connected.</b> {html.escape(reason)}'
+        self._update_files()
+
+    def _update_files(self):
+        """
+        @brief Shows the file names and what happens to them in cncjs.
+        """
+        extension = posting.read_extension(self._post) if self._post else '.nc'
+        unmatched = []
+        for _, setup_row in self._setups:
+            existing = self._existing.get(setup_row.folder, [])
+            for row in setup_row.rows:
+                file_name = row.file.stem + extension
+                row.file_cell.formattedText = html.escape(file_name)
+                if not row.problem:
+                    status = 'Replaces' if file_name in existing else 'New'
+                    row.status_cell.formattedText = status if self._client else ''
+            unmatched += [f'{setup_row.folder}/{name}'
+                          for name in find_unmatched(existing, [row.file for row in setup_row.rows])]
+        lines = [html.escape(path) for path in unmatched[:MAX_UNMATCHED]]
+        if len(unmatched) > MAX_UNMATCHED:
+            lines.append(f'and {len(unmatched) - MAX_UNMATCHED} more')
+        self._unmatched.formattedText = '<br>'.join(lines)
+        self._unmatched.isVisible = bool(lines)
 
     def _ticked_rows(self):
         return [row for _, setup_row in self._setups for row in setup_row.postable() if row.checkbox.value]
@@ -203,13 +244,25 @@ class PostDialog:
         setup_row.checkbox.value = bool(postable) and all(row.checkbox.value for row in postable)
 
     def _input_changed(self, args):
+        input_id = args.input.id
+        if input_id == self._connect_button.id:
+            self._connect_button.value = False  # it is a button, not a switch
+            self._connect()
+        elif input_id in (self._server.id, self._user_name.id, self._password.id):
+            # The list must not show the files of another server than the one that is posted to.
+            self._show_disconnected('Click Connect to use the changed settings.')
+        elif input_id == self._post_list.id:
+            self._post = self._posts[self._post_list.selectedItem.index]
+            self._update_files()
+        else:
+            self._tick_changed(input_id)
+
+    def _tick_changed(self, input_id):
         for _, setup_row in self._setups:
-            if not setup_row.checkbox:
-                continue
-            if args.input.id == setup_row.checkbox.id:
+            if input_id == setup_row.checkbox.id:
                 for row in setup_row.postable():
                     row.checkbox.value = setup_row.checkbox.value
-            elif any(args.input.id == row.checkbox.id for row in setup_row.rows):
+            elif any(input_id == row.checkbox.id for row in setup_row.rows):
                 self._update_setup(setup_row)
 
     def _validate(self, args):
@@ -217,6 +270,8 @@ class PostDialog:
 
     def _execute(self, _args):
         ui = adsk.core.Application.get().userInterface
+        self._settings.post_location, self._settings.post_file = self._post.location, self._post.file
+        settings.save_settings(self._settings)
         rows = self._ticked_rows()
         uploaded = []
         failures = []
@@ -282,7 +337,7 @@ def create_post_dialog(command):
     """
     @brief Opens the dialog, or explains what is missing.
     @param command - the command that Fusion has created
-    @return an object that must be kept while the command is active, or None
+    @return the dialog, or None
     """
     app = adsk.core.Application.get()
     document = app.activeDocument
@@ -290,13 +345,4 @@ def create_post_dialog(command):
     if not cam or not any(setup.allOperations.count for setup in cam.setups):
         app.userInterface.messageBox('This document has no operations.', TITLE)
         return None
-    if not settings.load_settings().server:
-        app.userInterface.messageBox(
-            'The add-in does not know the address of cncjs yet. Enter it in the settings of the add-in, '
-            f'which open now.\n\nLater, you find them under {SETTINGS_PATH}.', TITLE)
-        # This command has no inputs, so Fusion executes it at once. The settings can then follow.
-        handlers = []
-        connect(command.execute, adsk.core.CommandEventHandler,
-                lambda _: app.userInterface.commandDefinitions.itemById(SETTINGS_ID).execute(), handlers)
-        return handlers
     return PostDialog(command, cam, document.name)

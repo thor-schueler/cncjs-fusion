@@ -36,7 +36,6 @@ class AddinTest(unittest.TestCase):
         self.write(self.generic, 'grbl.cps', 'description = "Grbl";\nextension = "nc";\n')
         self.write(self.personal, 'grbl-cncjs.cps', '// >>>>> CNCJS UPLOAD\n')
         fusion.messages.clear()
-        fusion.started.clear()
         fusion.cancel_after = None
         settings.save_settings(settings.Settings(server=SERVER, user_name=USER))
         settings.session_password = PASSWORD
@@ -63,7 +62,7 @@ class AddinTest(unittest.TestCase):
     def table(command):
         cells = command.commandInputs.itemById('operations').cells
         rows = max(row for row, _ in cells) + 1
-        return [(cells[row, 0].value, *(html.unescape(cells[row, column].text) for column in (1, 2, 3)))
+        return [(cells[row, 0].value, *(html.unescape(cells[row, column].formattedText) for column in (1, 2, 3)))
                 for row in range(rows)]
 
     @staticmethod
@@ -71,6 +70,23 @@ class AddinTest(unittest.TestCase):
         item = command.commandInputs.itemById(item_id)
         item.value = value
         command.inputChanged.fire(input=item)
+
+    @staticmethod
+    def setting(command, item_id):
+        return command.commandInputs.itemById('settings').children.itemById(item_id)
+
+    def change_setting(self, command, item_id, value):
+        item = self.setting(command, item_id)
+        item.value = value
+        command.inputChanged.fire(input=item)
+
+    @staticmethod
+    def status(command):
+        return html.unescape(command.commandInputs.itemById('status').formattedText)
+
+    @staticmethod
+    def are_settings_open(command):
+        return command.commandInputs.itemById('settings').isExpanded
 
     @staticmethod
     def can_post(command):
@@ -86,9 +102,9 @@ class AddinTest(unittest.TestCase):
                 Container('Setup2', [Operation('Face')]))
 
     def test_buttons(self):
-        self.assertEqual([control.id for control in fusion.controls], ['cncjsPost', 'cncjsSettings'])
+        self.assertEqual([control.id for control in fusion.controls], ['cncjsPost'])
         addin.run(None)  # left over from a run that ended with an error
-        self.assertEqual(len(fusion.controls), 2)
+        self.assertEqual(len(fusion.controls), 1)
         addin.stop(None)
         self.assertEqual((fusion.controls, fusion.definitions), ([], []))
         addin.run(None)
@@ -101,6 +117,9 @@ class AddinTest(unittest.TestCase):
             (True, 'Drill', '02 Drill.nc', 'New'),
             (True, '<b>Setup2</b>', 'Bracket/Setup2/', ''),
             (True, 'Face', '01 Face.nc', 'New')])
+        self.assertEqual(self.status(command), f'Connected to {SERVER}')
+        self.assertFalse(self.are_settings_open(command))
+        self.assertFalse(command.commandInputs.itemById('unmatched').isVisible)
         self.assertTrue(self.can_post(command))
         command.execute.fire()
         self.assertEqual(self.stored(), [
@@ -150,7 +169,8 @@ class AddinTest(unittest.TestCase):
         self.write(os.path.join(WATCH, 'Bracket/Setup1'), '03 Old & worn.nc', 'old')
         command = self.open(*self.two_setups())
         self.assertEqual([row[3] for row in self.table(command)], ['', 'New', 'Replaces', '', 'New'])
-        self.assertEqual(command.commandInputs.itemById('unmatched').text, 'Bracket/Setup1/03 Old &amp; worn.nc')
+        self.assertTrue(command.commandInputs.itemById('unmatched').isVisible)
+        self.assertEqual(command.commandInputs.itemById('unmatched').formattedText, 'Bracket/Setup1/03 Old &amp; worn.nc')
         command.execute.fire()
         self.assertEqual(len(self.stored()), 4)
         with open(os.path.join(WATCH, 'Bracket/Setup1/02 Drill.nc'), encoding='utf-8') as file:
@@ -185,42 +205,72 @@ class AddinTest(unittest.TestCase):
                                 (f'{SERVER}/nothing', 'Is this the address of cncjs?')):
             settings.save_settings(settings.Settings(server=server))
             command = self.open(*self.two_setups())
-            self.assertIn(problem, command.commandInputs.itemById('server').text)
+            self.assertIn(f'Not connected.</b> {problem}' if server == 'cnc-pi' else problem, self.status(command))
+            self.assertTrue(self.are_settings_open(command))
             self.assertFalse(self.can_post(command))
 
-    def test_missing_settings_operations_and_post(self):
+    def test_first_use(self):
         os.remove(settings.settings_path())
-        self.open(*self.two_setups())
-        self.assertIn('does not know the address of cncjs yet', fusion.messages[-1])
-        self.assertEqual(fusion.started, ['cncjsSettings'])
-        self.open(Container('S', []))
-        self.assertIn('no operations', fusion.messages[-1])
-        self.assertEqual(len(fusion.started), 1)
-        settings.save_settings(settings.Settings(server=SERVER, post_location='local', post_file='gone.cps'))
+        settings.session_password = ''
         command = self.open(*self.two_setups())
-        self.assertIn('Not found', command.commandInputs.itemById('post').text)
+        self.assertEqual(fusion.messages, [])
+        self.assertIn('Enter the server address', self.status(command))
+        self.assertTrue(self.are_settings_open(command))
+        self.assertEqual(self.table(command)[1], (True, 'Rough Cut', '01 Rough Cut.nc', ''))
+        self.change_setting(command, 'server', f' {SERVER}/ ')
+        self.change_setting(command, 'userName', USER)
+        self.change_setting(command, 'password', PASSWORD)
         self.assertFalse(self.can_post(command))
-
-    def test_settings_dialog(self):
-        self.write(self.personal, 'grbl.cps', 'extension = "gcode";')
-        self.open(*self.two_setups())
-        command = fusion.click('cncjsSettings')
-        inputs = command.commandInputs
-        self.assertEqual([item.name for item in inputs.itemById('post').listItems.items],
-                         ['grbl.cps (My posts)', 'grbl.cps (Fusion library)'])  # not grbl-cncjs.cps
-        inputs.itemById('server').value = 'cnc-pi.local'
-        self.assertFalse(self.can_post(command))
-        inputs.itemById('server').value = f' {SERVER}/ '
-        self.assertTrue(self.can_post(command))
+        self.change_setting(command, 'connect', True)
+        self.assertFalse(self.setting(command, 'connect').value)
+        self.assertEqual(self.status(command), f'Connected to {SERVER}')
+        self.assertEqual(self.table(command)[1][3], 'New')
         command.execute.fire()
-        self.assertIn('works', fusion.messages[-1])
+        self.assertEqual(len(self.stored()), 3)
         with open(settings.settings_path(), encoding='utf-8') as file:
             self.assertFalse(PASSWORD and PASSWORD in file.read())
-        self.assertEqual(self.table(fusion.click('cncjsPost'))[1][2], '01 Rough Cut.gcode')
+        self.assertFalse(self.are_settings_open(fusion.click('cncjsPost')))
+
+    def test_changed_server_needs_a_new_connection(self):
+        self.write(os.path.join(WATCH, 'Bracket/Setup1'), '09 Old.nc', 'old')
+        command = self.open(*self.two_setups())
+        self.change_setting(command, 'server', 'http://localhost:9')
+        self.assertFalse(self.can_post(command))
+        self.assertEqual(self.table(command)[1][3], '')
+        self.assertFalse(command.commandInputs.itemById('unmatched').isVisible)
+        self.change_setting(command, 'connect', True)
+        self.assertIn('Could not connect', self.status(command))
+        self.assertEqual(settings.load_settings().server, SERVER)  # a wrong address is not saved
+        self.change_setting(command, 'server', SERVER)
+        self.change_setting(command, 'connect', True)
+        self.assertTrue(self.can_post(command))
+
+    def test_wrong_password(self):
         if PASSWORD:
-            inputs.itemById('password').value = 'wrong'
-            command.execute.fire()
-            self.assertIn('refused the user name or password', fusion.messages[-1])
+            settings.session_password = 'wrong'
+            self.assertIn('refused the user name or password', self.status(self.open(*self.two_setups())))
+
+    def test_posts(self):
+        self.write(self.personal, 'grbl.cps', 'extension = "gcode";')
+        command = self.open(*self.two_setups())
+        posts = self.setting(command, 'post')
+        self.assertEqual([item.name for item in posts.listItems.items],
+                         ['grbl.cps (My posts)', 'grbl.cps (Fusion library)'])  # not grbl-cncjs.cps
+        self.assertEqual(self.table(command)[1][2], '01 Rough Cut.gcode')
+        posts.selectedItem = posts.listItems.items[1]
+        command.inputChanged.fire(input=posts)
+        self.assertEqual(self.table(command)[1][2], '01 Rough Cut.nc')
+        command.execute.fire()
+        self.assertTrue(self.cam.posted[0][1].post.startswith(self.generic.replace(os.sep, '/')))
+        self.assertEqual(settings.load_settings().post_location, 'fusion')
+
+    def test_missing_post_and_operations(self):
+        settings.save_settings(settings.Settings(server=SERVER, user_name=USER, post_location='local', post_file='gone.cps'))
+        command = self.open(*self.two_setups())
+        self.assertTrue(self.are_settings_open(command))
+        self.assertFalse(self.can_post(command))
+        self.assertIsNone(self.open(Container('S', [])).commandInputs.itemById('operations'))
+        self.assertIn('no operations', fusion.messages[-1])
 
     def test_names(self):
         self.assertEqual(clean_name(' ..', 'x'), 'x')

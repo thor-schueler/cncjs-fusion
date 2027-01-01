@@ -115,7 +115,10 @@ class Inputs(Collection):
         return self._add(id=item_id, name=name, value=value)
 
     def addTextBoxCommandInput(self, item_id, name, text, lines, is_read_only):
-        return self._add(id=item_id, name=name, text=text)
+        return self._add(id=item_id, name=name, formattedText=text, isVisible=True)
+
+    def addGroupCommandInput(self, item_id, name):  # a name of Fusion
+        return self._add(id=item_id, name=name, children=Inputs(), isExpanded=True)
 
     def addTableCommandInput(self, item_id, name, columns, ratio):
         table = self._add(id=item_id, name=name, cells={})
@@ -171,7 +174,6 @@ class Fusion:
 
     def __init__(self):
         self.messages = []
-        self.started = []  # commands that the add-in has started
         self.cancel_after = None
         self.progress = None
         self.definitions = Collection()
@@ -196,7 +198,6 @@ class Fusion:
         assert os.path.isfile(os.path.join(folder, '16x16.png')) and os.path.isfile(os.path.join(folder, '32x32.png'))
         item = Input(id=item_id, commandCreated=Event())
         item.deleteMe = lambda: self.definitions.remove(item)
-        item.execute = lambda: self.started.append(item_id)
         self.definitions.append(item)
         return item
 
@@ -212,8 +213,6 @@ class Fusion:
     def click(self, command_id):
         command = Command()
         self.definitions.itemById(command_id).commandCreated.fire(command=command)
-        if not command.commandInputs:  # without inputs, Fusion shows no dialog
-            command.execute.fire()
         return command
 
 
@@ -231,7 +230,7 @@ def install():
     for name in ('CommandCreated', 'Command', 'InputChanged', 'ValidateInputs'):
         setattr(adsk.core, f'{name}EventHandler', type(name, (), {}))
     adsk.core.Application = Input(get=lambda: fusion)
-    adsk.core.BoolValueCommandInput = Input
+    adsk.core.BoolValueCommandInput = adsk.core.TextBoxCommandInput = Input
     adsk.core.DropDownStyles = Input(TextListDropDownStyle=1)
     adsk.core.MessageBoxButtonTypes = Input(OKButtonType=0)
     adsk.core.MessageBoxIconTypes = Input(WarningIconType=3, InformationIconType=2)

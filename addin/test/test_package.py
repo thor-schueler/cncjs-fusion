@@ -30,16 +30,15 @@ def find_problems():
                 except SyntaxError as error:
                     problems.append(f'{name}: {error}')
 
-    for button in ('post', 'settings'):
-        for size in (16, 32, 64):
-            name = f'resources/{button}/{size}x{size}.png'
-            try:
-                with open(os.path.join(FOLDER, name), 'rb') as file:
-                    header = file.read(24)
-                if header[:8] != b'\x89PNG\r\n\x1a\n' or struct.unpack('>II', header[16:24]) != (size, size):
-                    problems.append(f'{name} is not a PNG file with {size} x {size} pixels.')
-            except OSError:
-                problems.append(f'{name} is missing.')
+    for size in (16, 32, 64):
+        name = f'resources/post/{size}x{size}.png'
+        try:
+            with open(os.path.join(FOLDER, name), 'rb') as file:
+                header = file.read(24)
+            if header[:8] != b'\x89PNG\r\n\x1a\n' or struct.unpack('>II', header[16:24]) != (size, size):
+                problems.append(f'{name} is not a PNG file with {size} x {size} pixels.')
+        except OSError:
+            problems.append(f'{name} is missing.')
     return problems
 
 

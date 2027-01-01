@@ -6,57 +6,45 @@ import adsk.core
 
 from .events import connect
 from .post_command import create_post_dialog
-from .settings_command import COMMAND_ID as SETTINGS_ID
-from .settings_command import TITLE as SETTINGS_TITLE
-from .settings_command import SettingsDialog
 
 WORKSPACE_ID = 'CAMEnvironment'
 PANEL_ID = 'CAMActionPanel'
 POST_PROCESS_ID = 'IronPostProcess'  # the button of Fusion that ours is placed next to
-COMMANDS = (
-    ('cncjsPost', 'Post to CNCjs', 'Posts operations straight into the watch directory of cncjs.',
-     'resources/post', create_post_dialog),
-    (SETTINGS_ID, SETTINGS_TITLE, 'Sets the address of cncjs and the post that the add-in uses.',
-     'resources/settings', SettingsDialog),
-)
+COMMAND_ID = 'cncjsPost'
 
 _handlers = []
 _open_dialog = None  # keeps the handlers of the dialog alive while it is open
 
 
-def _remove_buttons(ui):
+def _remove_button(ui):
     """
-    @brief Removes the buttons, also those that are left from a run that ended with an error.
+    @brief Removes the button, also one that is left from a run that ended with an error.
     @param ui - the user interface of Fusion
     """
     panel = ui.workspaces.itemById(WORKSPACE_ID).toolbarPanels.itemById(PANEL_ID)
-    for command_id, *_ in COMMANDS:
-        for item in (panel.controls.itemById(command_id), ui.commandDefinitions.itemById(command_id)):
-            if item:
-                item.deleteMe()
+    for item in (panel.controls.itemById(COMMAND_ID), ui.commandDefinitions.itemById(COMMAND_ID)):
+        if item:
+            item.deleteMe()
 
 
-def _add_button(ui, command_id, name, tooltip, resources, create_dialog):
-    definition = ui.commandDefinitions.addButtonDefinition(command_id, name, tooltip, resources)
-
-    def open_dialog(args):
-        global _open_dialog
-        _open_dialog = create_dialog(args.command)
-
-    connect(definition.commandCreated, adsk.core.CommandCreatedEventHandler, open_dialog, _handlers)
-    panel = ui.workspaces.itemById(WORKSPACE_ID).toolbarPanels.itemById(PANEL_ID)
-    return panel.controls.addCommand(definition, POST_PROCESS_ID, False)
+def _open_post_dialog(args):
+    global _open_dialog
+    _open_dialog = create_post_dialog(args.command)
 
 
 def run(_context):
     """
-    @brief Adds the buttons. Called by Fusion when the add-in starts.
+    @brief Adds the button. Called by Fusion when the add-in starts.
     """
     ui = adsk.core.Application.get().userInterface
     try:
-        _remove_buttons(ui)
-        for command in reversed(COMMANDS):  # each button is placed directly after Post Process
-            control = _add_button(ui, *command)
+        _remove_button(ui)
+        definition = ui.commandDefinitions.addButtonDefinition(
+            COMMAND_ID, 'Post to CNCjs', 'Posts operations straight into the watch directory of cncjs.',
+            'resources/post')
+        connect(definition.commandCreated, adsk.core.CommandCreatedEventHandler, _open_post_dialog, _handlers)
+        panel = ui.workspaces.itemById(WORKSPACE_ID).toolbarPanels.itemById(PANEL_ID)
+        control = panel.controls.addCommand(definition, POST_PROCESS_ID, False)
         control.isPromotedByDefault = True
         control.isPromoted = True
     except Exception:  # must not reach Fusion
@@ -65,11 +53,11 @@ def run(_context):
 
 def stop(_context):
     """
-    @brief Removes the buttons. Called by Fusion when the add-in stops.
+    @brief Removes the button. Called by Fusion when the add-in stops.
     """
     ui = adsk.core.Application.get().userInterface
     try:
-        _remove_buttons(ui)
+        _remove_button(ui)
         _handlers.clear()
     except Exception:  # must not reach Fusion
         ui.messageBox(traceback.format_exc(), 'Post to CNCjs')
