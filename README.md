@@ -1,139 +1,58 @@
 # cncjs-fusion
 
-Posts from Autodesk Fusion straight into the watch directory of [cncjs](https://github.com/cncjs/cncjs):
+Brings programs from Autodesk Fusion straight into the watch directory of [cncjs](https://github.com/cncjs/cncjs), sorted by document and setup. You post in Fusion and load the program in cncjs, without copying files.
 
-```
-<document>/<setup>/<operation>.nc
-```
+There are two ways to do this. They work independently, so you only need one.
 
-`post/cncjs-upload.cps` is a block that is appended to Autodesk's Grbl post. It adds a **CNCjs** group to the post settings and uploads the file after posting. The G-code is not changed.
+- **[Add-in](addin/README.md):** a button in Fusion that posts a single operation, a setup or the whole document.
+- **[Post](post/README.md):** a version of Autodesk's Grbl post that uploads every program you post with Fusion's own dialog.
+
+## Which one fits?
+
+| | Add-in | Post |
+| --- | --- | --- |
+| **Posting** | Own button and dialog | Fusion's post dialog |
+| **Posts in one go** | One or more operations, setups, or the whole document | One program at a time |
+| **Files in cncjs** | `<document>/<setup>/01 Rough Cut.nc`, numbered in running order | `<document>/<setup>/Rough Cut.nc` |
+| **Before posting, you see** | Which files are new, replaced or no longer match an operation | – |
+| **Existing files** | Replaced, marked in the list | Replaced, or posting fails if you choose so |
+| **Post processor** | Any post on your computer, unchanged | Autodesk's Grbl post |
+| **Settings of the post** | Defaults of the post | Can be changed in the dialog for each program |
+| **Local file** | Temporary, deleted automatically | In the output folder, can be deleted automatically on Windows |
+| **Password** (only with user accounts) | Kept until Fusion is closed | Stored as readable text with the post settings |
+| **Installation** | `./make.sh deploy` | `./make.sh deploy post` |
+| **Status** | In development | Works in Fusion on Windows |
+
+**In short:** use the add-in if you post several operations or whole setups. Use the post if you want to stay in Fusion's dialog and change the settings of the post there.
+
+If you use both, a program can exist twice in cncjs: once with a number from the add-in and once without from the post.
 
 ## Requirements
 
-- A cncjs server whose `GET /api/watch/status` answers with `supportsFolders: true`, started with a watch directory. This is not part of a cncjs release yet (https://github.com/thor-schueler/cncjs/tree/feat/watch-folder-api).
-- With HTTPS: Windows trusts the certificate of the server. See [HTTPS](#https) for certificates from Caddy.
-- For the build: Bash and curl, e.g. in WSL.
+Both need a cncjs server that can manage folders in its watch directory, started with a watch directory. This is **not part of a cncjs release yet**. It is in the branch [feat/watch-folder-api](https://github.com/thor-schueler/cncjs/tree/feat/watch-folder-api). With an unsuitable server, both show a message and upload nothing.
 
-## Installation
+## Common to both
 
-1. Build the post:
-
-   ```sh
-   post/build.sh
-   ```
-
-   This downloads Autodesk's Grbl post and creates `build/grbl-cncjs.cps`. Git ignores the `build` folder. If the download fails, get the post from the [Autodesk post library](https://cam.autodesk.com/hsmposts?p=grbl) and run `post/build.sh <file>`.
-
-2. In Fusion, open the **Manufacture** workspace and go to **Manage > Post Library**. Select **My posts > Local**, click **Import** and choose `build/grbl-cncjs.cps`.
-
-3. Select the post and open the **Info** tab on the right:
-
-   ![The post in Fusion's Post Library](docs/post-library.png)
-
-   - **Description** in the list is **Grbl (CNCjs upload)**.
-   - **Version** on the **Info** tab is the version of this post, explained under [Versions](#versions). The description names the version of Autodesk's post that it is based on.
-   - **Run without restrictions** should already be enabled. Leave it on: the upload was only tested with this setting. According to Autodesk's reference, network access requires security level 0.
-
-## Posting an operation
-
-1. In the **Manufacture** workspace, right-click an operation and choose **Post Process**. If the toolpath is out of date, generate it first.
-
-   ![The post dialog with the CNCjs settings](docs/post-operation.png)
-
-2. Select **Grbl (CNCjs upload)** as the **Post**.
-
-3. Check the settings in the **CNCjs** group:
-
-   | Setting | Default | Meaning |
-   | --- | --- | --- |
-   | Upload to CNCjs | on | Uploads the program after posting. If it is off, the post works like Autodesk's. |
-   | Server address | empty | The address that you open cncjs with, e.g. `https://cnc-pi.local` or `http://cnc-pi.local:8000`. See also [HTTPS](#https). |
-   | Replace existing file | on | If it is off, posting fails when the file already exists in cncjs. |
-   | Delete local file after upload | off | Deletes the file in the output folder about 10 seconds after the upload. Only on Windows. |
-   | User name, Password | empty | Only needed if cncjs has user accounts. The password is stored as readable text with the post settings. |
-
-4. In the **Program** section, only these settings matter for the upload:
-
-   - **File name** is only used in cncjs if you post several operations together. A single operation is named like the operation in Fusion.
-   - **Output folder** is where Fusion writes the local file. Any folder works.
-   - **Open NC file in editor** must be off if the local file is deleted.
-
-5. Click **Post**. The program is now in the watch directory of cncjs:
-
-   ```
-   <document>/<setup>/<operation>.nc
-   ```
-
-6. Load the program in cncjs. This is not done automatically, and a program that is already loaded stays the old one until you load it again.
-
-If posting fails, the program may not be in cncjs, or may be an older version. The message and the post log show the reason.
-
-## HTTPS
-
-HTTPS works with public certificates and, on Windows, with certificates from your own authority, such as Caddy's `tls internal`. In the second case, the root certificate of the authority must be installed in Windows under **Trusted Root Certification Authorities**. If a browser such as Edge opens cncjs without a warning, it is.
-
-**Why the post uses `curl.exe`:** The network library in Fusion's post engine checks whether a certificate has been revoked, and refuses certificates that do not say where to check this. Caddy's internal certificates do not. Browsers accept them, so cncjs opens there although the post cannot connect.
-
-If the post engine cannot connect to an HTTPS address, the post sends the request again with `curl.exe`, which is part of Windows 10 and later:
-
-- It uses the option `--ssl-revoke-best-effort`, which accepts *missing* revocation information. Certificates that Windows does not trust, or that are known to be revoked, are still refused.
-- The program and the sign-in are passed in temporary files, not on the command line. The files are deleted after each request.
-- The post log shows `The post engine could not connect … Trying curl.exe.` This is normal with such a certificate.
-
-If the connection still fails, run this in PowerShell with your address:
-
-```powershell
-curl.exe -sS --ssl-revoke-best-effort -o NUL -w "%{http_code}\n" https://cnc-pi.local/api/watch/status
-```
-
-`403` is the good result: the connection works, and only the sign-in is missing. A certificate error means that Windows does not trust the root certificate.
-
-On macOS, the post only uses the post engine. Use HTTP in the local network if it cannot connect.
-
-## Updating the post
-
-The Post Library can import a new post, but it cannot replace an existing one. Use one of these ways:
-
-- **Replace the file** in Fusion's folder for local posts with the new `build/grbl-cncjs.cps`:
-  - Windows: `%APPDATA%\Autodesk\Fusion 360 CAM\Posts`
-  - macOS: `~/Library/Application Support/Autodesk/Fusion 360 CAM/Posts`
-- **Delete the post** in the Post Library and import it again.
-
-Then check the version on the **Info** tab.
-
-## Versions
-
-A version such as `1.2.3` consists of:
-
-- **Major and minor** (`1.2`), set by hand at the top of `post/cncjs-upload.cps`.
-- **Patch** (`3`), set by the build: the number of commits that changed `post/cncjs-upload.cps` since major and minor were set. It starts at 1 with the commit that sets them.
-
-Fusion only accepts a whole number, so the **Version** field shows two digits each, without the leading zero:
-
-| Version | In Fusion |
-| --- | --- |
-| 1.0.1 | 10001 |
-| 1.2.3 | 10203 |
-| 12.0.1 | 120001 |
-
-The description on the **Info** tab shows the normal version and the version of Autodesk's post. **Test build** means that the post was built with changes that are not committed, or without the complete Git history, e.g. from a ZIP download. The post log shows the version too.
-
-Autodesk's post is under Autodesk's copyright and is not part of this repository. Do not publish the combined file.
-
-## Behavior
-
-- The version is removed from the document name, so `Bracket v12` and `Bracket v13` use the same folder.
+- The folder of a document has no version, so `Bracket v12` and `Bracket v13` use the same folder.
 - Characters that are not allowed in file names become `_`.
-- A program with several operations is named like the NC file. A program with several setups is placed in the document folder.
-- An existing file is replaced, unless **Replace existing file** is disabled.
-- Fusion always writes a local file first. **Delete local file after upload** deletes it about 10 seconds after cncjs has confirmed the upload, because Fusion reports an error if the file is missing when the post ends. It is disabled by default and only works on Windows. Disable **Open NC file in editor** when you use it.
-- If the upload fails, posting fails with a message.
-- **Split file** is not supported.
+- cncjs does not load a program automatically. A program that is already loaded stays the old one until you load it again.
+- With a personal Fusion license, programs cannot contain tool changes. Post each operation to its own file, and change the tool between the files.
 
-## Tests
+## Building and testing
 
-```sh
-node post/test/run.js <server> <watch directory> [user password]
-```
+`make.sh` runs in Git Bash, in WSL and on macOS:
 
-The tests need Node.js, curl and OpenSSL. They run the block with stand-ins for Fusion's engine against a real cncjs server. They write to the watch directory, so use an empty one.
+| Command | What it does |
+| --- | --- |
+| `./make.sh test` | Tests the add-in |
+| `./make.sh test post` | Tests the post |
+| `./make.sh deploy` | Tests the add-in and installs it in Fusion |
+| `./make.sh deploy post` | Tests, builds and installs the post |
+
+If a test fails, nothing is installed.
+
+## License
+
+The code in this repository is under the [MIT license](LICENSE). Autodesk's Grbl post is under Autodesk's copyright and is not part of this repository.
+
+The icon of the add-in is based on the icon of [cncjs](https://github.com/cncjs/cncjs), Copyright (c) 2015-2017 Cheton Wu, which is under the [MIT license](https://github.com/cncjs/cncjs/blob/master/LICENSE).

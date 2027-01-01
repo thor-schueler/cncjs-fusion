@@ -1,0 +1,13 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "addin",
+	"id": "6c0b1f0e-0c4e-4d0e-9f2c-5b7a3f1d2e84",
+	"author": "Thor Schueler",
+	"description": {
+		"": "Posts operations, setups or all setups straight into the cncjs watch directory."
+	},
+	"version": "0.2.2",
+	"runOnStartup": true,
+	"supportedOS": "windows|mac",
+	"editEnabled": true
+}

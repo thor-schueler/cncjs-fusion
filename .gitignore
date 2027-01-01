@@ -230,6 +230,9 @@ grbl.cps
 *.nc
 !addin/test/fixtures/*.nc
 
+# Fusion add-in: Fusion needs the manifest, which the rule for PyInstaller above ignores
+!addin/PostToCNCjs/PostToCNCjs.manifest
+
 # Fusion add-in: settings of the local editor
 .vscode/
 .env
