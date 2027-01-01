@@ -146,10 +146,10 @@ class AddinTest(unittest.TestCase):
 
     def test_replaces_and_lists_unmatched_files(self):
         self.write(os.path.join(WATCH, 'Bracket/Setup1'), '02 Drill.nc', 'old')
-        self.write(os.path.join(WATCH, 'Bracket/Setup1'), '03 Old <b>.nc', 'old')
+        self.write(os.path.join(WATCH, 'Bracket/Setup1'), '03 Old & worn.nc', 'old')
         command = self.open(*self.two_setups())
         self.assertEqual([row[3] for row in self.table(command)], ['', 'New', 'Replaces', '', 'New'])
-        self.assertEqual(command.commandInputs.itemById('unmatched').text, 'Bracket/Setup1/03 Old &lt;b&gt;.nc')
+        self.assertEqual(command.commandInputs.itemById('unmatched').text, 'Bracket/Setup1/03 Old &amp; worn.nc')
         command.execute.fire()
         self.assertEqual(len(self.stored()), 4)
         with open(os.path.join(WATCH, 'Bracket/Setup1/02 Drill.nc'), encoding='utf-8') as file:
