@@ -11,7 +11,7 @@ Posts from Autodesk Fusion straight into the watch directory of [cncjs](https://
 ## Requirements
 
 - A cncjs server whose `GET /api/watch/status` answers with `supportsFolders: true`, started with a watch directory. This is not part of a cncjs release yet.
-- With HTTPS: the computer that runs Fusion trusts the certificate of the server.
+- With HTTPS: Windows trusts the certificate of the server. See [HTTPS](#https) for certificates from Caddy.
 - For the build: Bash and curl, e.g. in WSL.
 
 ## Installation
@@ -47,7 +47,7 @@ Posts from Autodesk Fusion straight into the watch directory of [cncjs](https://
    | Setting | Default | Meaning |
    | --- | --- | --- |
    | Upload to CNCjs | on | Uploads the program after posting. If it is off, the post works like Autodesk's. |
-   | Server address | empty | The address that you open cncjs with, e.g. `https://cnc-pi.local` or `http://cnc-pi.local:8000`. |
+   | Server address | empty | The address that you open cncjs with, e.g. `https://cnc-pi.local` or `http://cnc-pi.local:8000`. See also [HTTPS](#https). |
    | Replace existing file | on | If it is off, posting fails when the file already exists in cncjs. |
    | Delete local file after upload | off | Deletes the file in the output folder about 10 seconds after the upload. Only on Windows. |
    | User name, Password | empty | Only needed if cncjs has user accounts. The password is stored as readable text with the post settings. |
@@ -67,6 +67,28 @@ Posts from Autodesk Fusion straight into the watch directory of [cncjs](https://
 6. Load the program in cncjs. This is not done automatically, and a program that is already loaded stays the old one until you load it again.
 
 If posting fails, the program may not be in cncjs, or may be an older version. The message and the post log show the reason.
+
+## HTTPS
+
+HTTPS works with public certificates and, on Windows, with certificates from your own authority, such as Caddy's `tls internal`. In the second case, the root certificate of the authority must be installed in Windows under **Trusted Root Certification Authorities**. If a browser such as Edge opens cncjs without a warning, it is.
+
+**Why the post uses `curl.exe`:** The network library in Fusion's post engine checks whether a certificate has been revoked, and refuses certificates that do not say where to check this. Caddy's internal certificates do not. Browsers accept them, so cncjs opens there although the post cannot connect.
+
+If the post engine cannot connect to an HTTPS address, the post sends the request again with `curl.exe`, which is part of Windows 10 and later:
+
+- It uses the option `--ssl-revoke-best-effort`, which accepts *missing* revocation information. Certificates that Windows does not trust, or that are known to be revoked, are still refused.
+- The program and the sign-in are passed in temporary files, not on the command line. The files are deleted after each request.
+- The post log shows `The post engine could not connect … Trying curl.exe.` This is normal with such a certificate.
+
+If the connection still fails, run this in PowerShell with your address:
+
+```powershell
+curl.exe -sS --ssl-revoke-best-effort -o NUL -w "%{http_code}\n" https://cnc-pi.local/api/watch/status
+```
+
+`403` is the good result: the connection works, and only the sign-in is missing. A certificate error means that Windows does not trust the root certificate.
+
+On macOS, the post only uses the post engine. Use HTTP in the local network if it cannot connect.
 
 ## Updating the post
 
@@ -114,4 +136,4 @@ Autodesk's post is under Autodesk's copyright and is not part of this repository
 node post/test/run.js <server> <watch directory> [user password]
 ```
 
-The tests run the block with stand-ins for Fusion's engine against a real cncjs server. They write to the watch directory, so use an empty one.
+The tests need Node.js, curl and OpenSSL. They run the block with stand-ins for Fusion's engine against a real cncjs server. They write to the watch directory, so use an empty one.

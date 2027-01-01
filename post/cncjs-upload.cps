@@ -174,46 +174,162 @@ function readPostedProgram(path) {
 }
 
 /**
- * @brief Sends a request to the cncjs API.
+ * @brief Converts an object to JSON that only contains ASCII characters, so that the result does not
+ *   depend on how the engine encodes text.
+ * @param value - the object
+ * @return the JSON
+ */
+function toAsciiJson(value) {
+  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, function (character) {
+    return "\\u" + ("0000" + character.charCodeAt(0).toString(16)).slice(-4);
+  });
+}
+
+/**
+ * @brief Sends a request with the HTTP client of the post engine.
  * @param method - the HTTP method. The engine only sends GET and POST reliably, so every other
  *   method is sent as POST with the X-HTTP-Method-Override header, which cncjs supports.
+ * @param url - the complete address
+ * @param token - the access token, or an empty string for signing in
+ * @param json - the content to send, or an empty string
+ * @return an object with the HTTP status and the text of the answer: { status, text }
+ */
+function sendWithEngine(method, url, token, json) {
+  var request = new XMLHttpRequest();
+  var isSentAsPost = method !== "GET" && method !== "POST";
+  request.open(isSentAsPost ? "POST" : method, url, false, "", "");
+  if (isSentAsPost) {
+    request.setRequestHeader("X-HTTP-Method-Override", method);
+  }
+  request.setRequestHeader("Content-Type", "application/json");
+  if (token) {
+    request.setRequestHeader("Authorization", "Bearer " + token);
+  }
+  request.send(json || null);
+  if (!Number(request.status)) {
+    throw new Error("no answer");
+  }
+  return { status: Number(request.status), text: request.response };
+}
+
+/**
+ * @brief Sends a request with curl.exe, which is part of Windows 10 and later.
+ *   The HTTP client of the engine refuses certificates without revocation information, such as those
+ *   of Caddy's internal authority. curl.exe can accept them with ssl-revoke-best-effort. It still
+ *   refuses certificates that Windows does not trust and certificates that are known to be revoked.
+ *   The content and the token are passed in temporary files, because other programs can read the
+ *   command line.
+ * @param method - the HTTP method
+ * @param url - the complete address
+ * @param token - the access token, or an empty string for signing in
+ * @param json - the content to send, or an empty string
+ * @return an object with the HTTP status and the text of the answer: { status, text }
+ */
+function sendWithCurl(method, url, token, json) {
+  var folder = FileSystem.getTemporaryFolder();
+  if (!FileSystem.isFolder(folder)) {
+    FileSystem.makeFolder(folder);
+  }
+  var temporaryFile = FileSystem.getTemporaryFile("cncjs");
+  folder = FileSystem.getFolderPath(temporaryFile);
+  // Relative names, because curl.exe may not understand special characters in the path of the folder.
+  var name = FileSystem.getFilename(temporaryFile);
+  var files = { config: name + ".config", content: name + ".json", answer: name + ".answer", status: name + ".status" };
+
+  function getPath(fileName) {
+    return FileSystem.getCombinedPath(folder, fileName);
+  }
+  function quoteForConfig(value) {
+    return "\"" + String(value).replace(/[\\"]/g, "\\$&") + "\"";
+  }
+  function writeFile(fileName, text) {
+    var file = new TextFile(getPath(fileName), true, "ansi");
+    file.write(text);
+    file.close();
+  }
+
+  try {
+    var config = [
+      "url = " + quoteForConfig(url),
+      "request = " + quoteForConfig(method),
+      "header = \"Content-Type: application/json\"",
+      "header = \"Expect:\"",
+      "output = " + quoteForConfig(files.answer),
+      "stderr = " + quoteForConfig(files.status),
+      "write-out = \"%{stderr}%{http_code}\"",
+      "silent",
+      "show-error",
+      "ssl-revoke-best-effort",
+      "connect-timeout = 10",
+      "max-time = 300"
+    ];
+    if (token) {
+      config.push("header = " + quoteForConfig("Authorization: Bearer " + token));
+    }
+    if (json) {
+      config.push("data-binary = " + quoteForConfig("@" + files.content));
+      writeFile(files.content, json);
+    }
+    writeFile(files.config, config.join("\n") + "\n");
+
+    var curl = "C:\\Windows\\System32\\curl.exe";
+    execute(FileSystem.isFile(curl) ? curl : "curl.exe", "-q -K \"" + files.config + "\"", true, folder);
+
+    if (!FileSystem.isFile(getPath(files.status))) {
+      throw new Error("curl.exe could not be started");
+    }
+    // The file holds the status, after a message if the connection failed.
+    var result = loadText(getPath(files.status), "utf-8").replace(/\s+$/, "");
+    var status = Number(result.slice(-3));
+    if (!status) {
+      throw new Error(result.slice(0, -3).split("\n")[0].replace(/\s+$/, "") || "no answer");
+    }
+    return {
+      status: status,
+      text  : FileSystem.isFile(getPath(files.answer)) ? loadText(getPath(files.answer), "utf-8") : ""
+    };
+  } finally {
+    [name, files.config, files.content, files.answer, files.status].forEach(function (fileName) {
+      if (FileSystem.isFile(getPath(fileName))) {
+        FileSystem.remove(getPath(fileName));
+      }
+    });
+  }
+}
+
+/**
+ * @brief Sends a request to the cncjs API. If the HTTP client of the engine cannot connect to an
+ *   HTTPS address, the request is sent with curl.exe.
+ * @param method - the HTTP method
  * @param url - the complete address
  * @param token - the access token, or an empty string for signing in
  * @param body - an object that is sent as JSON, or null
  * @return an object with the HTTP status and the answer: { status, data }
  */
 function sendCncjsRequest(method, url, token, body) {
-  var request = new XMLHttpRequest();
+  var json = body ? toAsciiJson(body) : "";
+  var answer;
   try {
-    var isSentAsPost = method !== "GET" && method !== "POST";
-    request.open(isSentAsPost ? "POST" : method, url, false, "", "");
-    if (isSentAsPost) {
-      request.setRequestHeader("X-HTTP-Method-Override", method);
-    }
-    request.setRequestHeader("Content-Type", "application/json");
-    if (token) {
-      request.setRequestHeader("Authorization", "Bearer " + token);
-    }
-    // Only ASCII is sent, so the result does not depend on how the engine encodes text.
-    request.send(body ? JSON.stringify(body).replace(/[\u007f-\uffff]/g, function (character) {
-      return "\\u" + ("0000" + character.charCodeAt(0).toString(16)).slice(-4);
-    }) : null);
+    answer = sendWithEngine(method, url, token, json);
   } catch (e) {
-    throw new Error(method + " " + url + " failed: " + e);
-  }
-
-  var status = Number(request.status);
-  if (!status) {
-    throw new Error("No answer from " + url + ". Check the server address, the network and the certificate.");
+    if (!/^https:/i.test(url) || getPlatform() !== "WIN32") {
+      throw new Error("Could not connect to " + url + " (" + e.message + "). Check the server address and the network.");
+    }
+    log("The post engine could not connect (" + e.message + "). Trying curl.exe.");
+    try {
+      answer = sendWithCurl(method, url, token, json);
+    } catch (curlError) {
+      throw new Error("Could not connect to " + url + " (" + curlError.message + "). Check the server address, the network and the certificate.");
+    }
   }
 
   var data = {};
   try {
-    data = JSON.parse(request.response) || {};
+    data = JSON.parse(answer.text) || {};
   } catch (e) {
     // An answer without JSON, e.g. from a proxy. The status describes the problem.
   }
-  return { status: status, data: data };
+  return { status: answer.status, data: data };
 }
 
 /**
