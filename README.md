@@ -10,7 +10,7 @@ Posts from Autodesk Fusion straight into the watch directory of [cncjs](https://
 
 ## Requirements
 
-- A cncjs server whose `GET /api/watch/status` answers with `supportsFolders: true`, started with a watch directory. This is not part of a cncjs release yet.
+- A cncjs server whose `GET /api/watch/status` answers with `supportsFolders: true`, started with a watch directory. This is not part of a cncjs release yet (https://github.com/thor-schueler/cncjs/tree/feat/watch-folder-api).
 - With HTTPS: Windows trusts the certificate of the server. See [HTTPS](#https) for certificates from Caddy.
 - For the build: Bash and curl, e.g. in WSL.
 
