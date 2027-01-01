@@ -34,9 +34,41 @@ Posts from Autodesk Fusion straight into the watch directory of [cncjs](https://
    - **Version** on the **Info** tab is the version of this post, explained under [Versions](#versions). The description names the version of Autodesk's post that it is based on.
    - **Run without restrictions** should already be enabled. Leave it on: the upload was only tested with this setting. According to Autodesk's reference, network access requires security level 0.
 
-4. Post an operation with **Grbl (CNCjs upload)** and enter the server address in the **CNCjs** group.
+## Posting an operation
 
-### Updating the post
+1. In the **Manufacture** workspace, right-click an operation and choose **Post Process**. If the toolpath is out of date, generate it first.
+
+   ![The post dialog with the CNCjs settings](docs/post-operation.png)
+
+2. Select **Grbl (CNCjs upload)** as the **Post**.
+
+3. Check the settings in the **CNCjs** group:
+
+   | Setting | Default | Meaning |
+   | --- | --- | --- |
+   | Upload to CNCjs | on | Uploads the program after posting. If it is off, the post works like Autodesk's. |
+   | Server address | empty | The address that you open cncjs with, e.g. `https://cnc-pi.local` or `http://cnc-pi.local:8000`. |
+   | Replace existing file | on | If it is off, posting fails when the file already exists in cncjs. |
+   | Delete local file after upload | off | Deletes the file in the output folder about 10 seconds after the upload. Only on Windows. |
+   | User name, Password | empty | Only needed if cncjs has user accounts. The password is stored as readable text with the post settings. |
+
+4. In the **Program** section, only these settings matter for the upload:
+
+   - **File name** is only used in cncjs if you post several operations together. A single operation is named like the operation in Fusion.
+   - **Output folder** is where Fusion writes the local file. Any folder works.
+   - **Open NC file in editor** must be off if the local file is deleted.
+
+5. Click **Post**. The program is now in the watch directory of cncjs:
+
+   ```
+   <document>/<setup>/<operation>.nc
+   ```
+
+6. Load the program in cncjs. This is not done automatically, and a program that is already loaded stays the old one until you load it again.
+
+If posting fails, the program may not be in cncjs, or may be an older version. The message and the post log show the reason.
+
+## Updating the post
 
 The Post Library can import a new post, but it cannot replace an existing one. Use one of these ways:
 
@@ -47,7 +79,7 @@ The Post Library can import a new post, but it cannot replace an existing one. U
 
 Then check the version on the **Info** tab.
 
-### Versions
+## Versions
 
 A version such as `1.2.3` consists of:
 
@@ -74,9 +106,7 @@ Autodesk's post is under Autodesk's copyright and is not part of this repository
 - An existing file is replaced, unless **Replace existing file** is disabled.
 - Fusion always writes a local file first. **Delete local file after upload** deletes it about 10 seconds after cncjs has confirmed the upload, because Fusion reports an error if the file is missing when the post ends. It is disabled by default and only works on Windows. Disable **Open NC file in editor** when you use it.
 - If the upload fails, posting fails with a message.
-- cncjs does not load the file. A program that is already loaded stays the old one until it is loaded again.
 - **Split file** is not supported.
-- The password is stored as readable text with the post settings. If cncjs has user accounts, use a separate one for posting.
 
 ## Tests
 
