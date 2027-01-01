@@ -7,7 +7,26 @@
 // It does not change the G-code. It needs a cncjs server that can manage folders in the watch
 // directory (GET /api/watch/status answers with supportsFolders: true).
 
+// The version of this post as major.minor, each from 0 to 99. Set by hand.
+var cncjsPostVersion = "1.0";
+// Set by post/build.sh. The patch is the number of commits of this file since major.minor was set.
+var cncjsPostPatch = 0;
+var isCncjsTestBuild = true;
+var cncjsBasePost = "an unknown post";
+
+/**
+ * @brief Describes the version of this post for the user.
+ * @return the version, e.g. "1.0.1" or "1.0.1 test build"
+ */
+function getCncjsPostVersionText() {
+  return cncjsPostVersion + "." + cncjsPostPatch + (isCncjsTestBuild ? " test build" : "");
+}
+
+// Fusion shows the long description on the Info tab of the Post Library.
 description = description + " (CNCjs upload)";
+longDescription = "Posts straight into the cncjs watch directory, sorted by document, setup and operation. " +
+  "Based on Autodesk's " + cncjsBasePost + ". " +
+  "Version " + getCncjsPostVersionText() + ".";
 
 // A post with this capability can also be run for a machine simulation, which must not upload.
 if (typeof CAPABILITY_MACHINE_SIMULATION !== "undefined") {
@@ -276,9 +295,9 @@ onTerminate = function () {
   }
   try {
     uploadToCncjs(cncjsFilePath, readPostedProgram(getOutputPath()));
-    log("Uploaded to CNCjs: " + cncjsFilePath);
+    log("Uploaded to CNCjs: " + cncjsFilePath + " (post version " + getCncjsPostVersionText() + ")");
   } catch (e) {
-    error("Not uploaded to CNCjs. " + e.message);
+    error("Not uploaded to CNCjs (post version " + getCncjsPostVersionText() + "). " + e.message);
   }
 };
 // <<<<< CNCJS UPLOAD
