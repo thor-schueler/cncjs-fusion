@@ -169,6 +169,12 @@ class AddinTest(unittest.TestCase):
         command.execute.fire()
         self.assertEqual(self.stored(), ['Bracket/S/05 e.nc'])
 
+    def test_long_folder_name(self):
+        command = self.open(Container('Side <A> & B', [Operation('a')]), name='A document with a long name v3')
+        cells = command.commandInputs.itemById('operations').cells
+        self.assertEqual(cells[0, 2].tooltip, self.table(command)[0][2])
+        self.assertEqual(sorted(cells), [(row, column) for row in range(2) for column in range(4)])
+
     def test_replaces_and_lists_unmatched_files(self):
         self.write(os.path.join(WATCH, 'Bracket/Setup1'), '02 Drill.nc', 'old')
         self.write(os.path.join(WATCH, 'Bracket/Setup1'), '03 Old & worn.nc', 'old')

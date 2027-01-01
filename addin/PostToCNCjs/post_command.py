@@ -140,20 +140,24 @@ class PostDialog:
         line = 0
 
         def add_line(key, checkbox, *texts):
+            # The last text also uses the columns that are left.
             nonlocal line
             table.addCommandInput(checkbox, line, 0)
             cells = []
             for column, text in enumerate(texts, 1):
                 cells.append(inputs.addTextBoxCommandInput(f'text_{key}_{column}', '', text, 1, True))
-                table.addCommandInput(cells[-1], line, column)
+                more_columns = 3 - column if column == len(texts) else 0
+                table.addCommandInput(cells[-1], line, column, 0, more_columns)
             line += 1
             return cells
 
         for setup_index, (setup, setup_row) in enumerate(self._setups):
             setup_row.checkbox = inputs.addBoolValueInput(f'setup_{setup_index}', '', True, '', False)
             setup_row.checkbox.isEnabled = bool(setup_row.postable())
-            add_line(f'setup_{setup_index}', setup_row.checkbox,
-                     f'<b>{html.escape(setup.name)}</b>', html.escape(f'{setup_row.folder}/'), '')
+            _, folder_cell = add_line(
+                f'setup_{setup_index}', setup_row.checkbox,
+                f'<b>{html.escape(setup.name)}</b>', html.escape(f'{setup_row.folder}/'))
+            folder_cell.tooltip = f'{setup_row.folder}/'  # a long name may not fit into the table
             for row_index, row in enumerate(setup_row.rows):
                 key = f'{setup_index}_{row_index}'
                 is_ticked = not row.problem and (not selected or row.operation.operationId in selected)

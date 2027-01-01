@@ -122,7 +122,14 @@ class Inputs(Collection):
 
     def addTableCommandInput(self, item_id, name, columns, ratio):
         table = self._add(id=item_id, name=name, cells={})
-        table.addCommandInput = lambda item, row, column: table.cells.__setitem__((row, column), item)
+
+        def add(item, row, column, more_rows=0, more_columns=0):
+            assert more_rows == 0, 'Fusion does not support this'
+            table.cells[row, column] = item
+            for covered in range(column + 1, column + 1 + more_columns):
+                table.cells[row, covered] = Input(formattedText='', tooltip='')
+
+        table.addCommandInput = add
         return table
 
     def addDropDownCommandInput(self, item_id, name, style):
